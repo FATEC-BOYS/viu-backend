@@ -146,7 +146,7 @@ export class FeedbackService {
     if (data.parentId) {
       const parent = await prisma.feedback.findUnique({ where: { id: data.parentId }, select: { arteId: true } })
       if (!parent || parent.arteId !== data.arteId) {
-        throw new Error('Feedback pai não encontrado ou pertence a outra arte')
+        throw new Error('O comentário que você está respondendo não está nesta arte. Reabra a conversa e tente de novo.')
       }
     }
 
@@ -341,7 +341,7 @@ export class FeedbackService {
     const feedback = await prisma.feedback.findUnique({ where: { id } })
     if (!feedback) throw new Error('Feedback não encontrado')
     if (!feedback.conteudo || feedback.conteudo.trim().length === 0) {
-      throw new Error('Feedback não possui conteúdo textual para sintetizar')
+      throw new Error('Este comentário não tem texto para ouvir.')
     }
 
     /*
@@ -376,7 +376,7 @@ export class FeedbackService {
     const feedback = await prisma.feedback.findUnique({ where: { id } })
     if (!feedback) throw new Error('Feedback não encontrado')
     if (feedback.transcricao) return feedback.transcricao
-    if (!feedback.arquivo) throw new Error('Feedback não possui áudio para transcrever')
+    if (!feedback.arquivo) throw new Error('Este comentário não tem áudio para transcrever.')
 
     /*
      * Mesma confusão chave/URL de `gerarAudioDoFeedback`, e aqui ela custava
@@ -413,7 +413,7 @@ export class FeedbackService {
     if (!feedback) throw new Error('Feedback não encontrado')
     assertAcessoAoProjeto(feedback.arte?.projeto, resolvidoPorId, isAdmin)
 
-    if (feedback.resolvidoEm) throw new Error('Thread já está resolvida')
+    if (feedback.resolvidoEm) throw new Error('Esta conversa já está resolvida.')
     return prisma.feedback.update({
       where: { id },
       data: { resolvidoEm: new Date(), resolvidoPor: resolvidoPorId },
@@ -428,7 +428,7 @@ export class FeedbackService {
     if (!feedback) throw new Error('Feedback não encontrado')
     assertAcessoAoProjeto(feedback.arte?.projeto, requesterId, isAdmin)
 
-    if (!feedback.resolvidoEm) throw new Error('Thread não está resolvida')
+    if (!feedback.resolvidoEm) throw new Error('Esta conversa não está resolvida.')
     return prisma.feedback.update({
       where: { id },
       data: { resolvidoEm: null, resolvidoPor: null },

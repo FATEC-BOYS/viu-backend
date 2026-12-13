@@ -32,7 +32,7 @@ export async function criarAssinaturaHandler(
     const result = await criarAssinatura(usuario.id, planoId, usuario.email)
     reply.status(201).send({ data: result, success: true })
   } catch (error: any) {
-    if (error.message.includes('já possui')) {
+    if (error.message.includes('já tem uma assinatura ativa')) {
       reply.status(409).send({ message: error.message, success: false })
       return
     }
@@ -56,6 +56,11 @@ export async function cancelarAssinaturaHandler(
   } catch (error: any) {
     if (error.message.includes('não encontrada') || error.message.includes('não pertence')) {
       reply.status(404).send({ message: error.message, success: false })
+      return
+    }
+    if (error.message.includes('não pode ser cancelada')) {
+      // Recusa de regra, não falha nossa: sem este ramo ela caía no 500.
+      reply.status(409).send({ message: error.message, success: false })
       return
     }
     erroInterno(request, reply, error, 'Erro ao cancelar assinatura')

@@ -48,14 +48,14 @@ describe('resetPassword', () => {
     db.usuario.updateMany.mockResolvedValue({ count: 0 })
 
     await expect(service.resetPassword('b'.repeat(64), 'NovaSenhaForte1!')).rejects.toThrow(
-      'Token inválido ou expirado',
+      'Este link está expirado ou já foi usado. Peça um novo para redefinir sua senha.',
     )
   })
 
   it('token inexistente é recusado', async () => {
     db.usuario.findFirst.mockResolvedValue(null)
     await expect(service.resetPassword('c'.repeat(64), 'NovaSenhaForte1!')).rejects.toThrow(
-      'Token inválido ou expirado',
+      'Este link está expirado ou já foi usado. Peça um novo para redefinir sua senha.',
     )
   })
 })

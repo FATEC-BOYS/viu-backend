@@ -21,7 +21,7 @@ export async function setupTwoFactor(
 
     if (!usuario?.id) {
       reply.status(401).send({
-        message: 'Usuário não autenticado',
+        message: 'Faça login para continuar.',
         success: false,
       })
       return
@@ -38,7 +38,7 @@ export async function setupTwoFactor(
     })
 
     reply.status(200).send({
-      message: 'QR Code gerado com sucesso. Escaneie com seu app autenticador e salve os códigos de backup.',
+      message: 'Escaneie o código com seu aplicativo autenticador e salve os códigos de reserva.',
       data: {
         qrCode: result.qrCode,
         manualEntryKey: result.manualEntryKey,
@@ -71,7 +71,7 @@ export async function enableTwoFactor(
 
     if (!usuario?.id) {
       reply.status(401).send({
-        message: 'Usuário não autenticado',
+        message: 'Faça login para continuar.',
         success: false,
       })
       return
@@ -79,7 +79,7 @@ export async function enableTwoFactor(
 
     if (!code) {
       reply.status(400).send({
-        message: 'Código de verificação é obrigatório',
+        message: 'Informe o código do aplicativo autenticador.',
         success: false,
       })
       return
@@ -126,7 +126,7 @@ export async function disableTwoFactor(
 
     if (!usuario?.id) {
       reply.status(401).send({
-        message: 'Usuário não autenticado',
+        message: 'Faça login para continuar.',
         success: false,
       })
       return
@@ -134,7 +134,7 @@ export async function disableTwoFactor(
 
     if (!password) {
       reply.status(400).send({
-        message: 'Senha é obrigatória para desabilitar 2FA',
+        message: 'Informe sua senha para desligar a verificação em duas etapas.',
         success: false,
       })
       return
@@ -179,7 +179,7 @@ export async function verifyTwoFactorCode(
 
     if (!desafio2FA || !code) {
       reply.status(400).send({
-        message: 'Desafio de 2FA e código são obrigatórios',
+        message: 'Faça login de novo e informe o código de verificação.',
         success: false,
       })
       return
@@ -228,7 +228,7 @@ export async function regenerateBackupCodes(
 
     if (!usuario?.id) {
       reply.status(401).send({
-        message: 'Usuário não autenticado',
+        message: 'Faça login para continuar.',
         success: false,
       })
       return
@@ -282,7 +282,7 @@ export async function getTwoFactorStatus(
 
     if (!usuario?.id) {
       reply.status(401).send({
-        message: 'Usuário não autenticado',
+        message: 'Faça login para continuar.',
         success: false,
       })
       return

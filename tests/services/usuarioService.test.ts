@@ -133,7 +133,7 @@ describe('UsuarioService.createUsuario', () => {
   it('deve lançar erro se email já existe', async () => {
     vi.mocked(prisma.usuario.findFirst).mockResolvedValue({ id: '1' } as any)
     await expect(service.createUsuario({ email: 'dup@b.com', senha: '123' }))
-      .rejects.toThrow('Email já está em uso')
+      .rejects.toThrow('Este e-mail já está em uso em outra conta')
   })
 })
 
@@ -159,7 +159,7 @@ describe('UsuarioService.updateUsuario', () => {
     vi.mocked(prisma.usuario.findFirst).mockResolvedValue({ id: '2', email: 'new@b.com' } as any)
 
     await expect(service.updateUsuario('1', { email: 'new@b.com' }))
-      .rejects.toThrow('Email já está em uso')
+      .rejects.toThrow('Este e-mail já está em uso em outra conta')
   })
 
   it('deve fazer hash de nova senha', async () => {
@@ -220,7 +220,7 @@ describe('UsuarioService.login', () => {
     vi.mocked(bcrypt.compare).mockResolvedValue(false as any)
 
     await expect(service.login({ email: 'a@b.com', senha: 'wrong' }))
-      .rejects.toThrow('Email ou senha inválidos')
+      .rejects.toThrow('E-mail ou senha incorretos')
   })
 
   it('deve lançar erro se usuário inativo', async () => {
@@ -229,13 +229,13 @@ describe('UsuarioService.login', () => {
     } as any)
 
     await expect(service.login({ email: 'a@b.com', senha: '123' }))
-      .rejects.toThrow('Email ou senha inválidos')
+      .rejects.toThrow('E-mail ou senha incorretos')
   })
 
   it('deve lançar erro se usuário não existe', async () => {
     vi.mocked(prisma.usuario.findUnique).mockResolvedValue(null)
     await expect(service.login({ email: 'x@b.com', senha: '123' }))
-      .rejects.toThrow('Email ou senha inválidos')
+      .rejects.toThrow('E-mail ou senha incorretos')
   })
 })
 

@@ -63,7 +63,7 @@ export class SaqueService {
   async cadastrarChavePix(usuarioId: string, data: { tipo: string; chave: string; titular: string }) {
     const tiposValidos = ['CPF', 'EMAIL', 'TELEFONE', 'ALEATORIA']
     if (!tiposValidos.includes(data.tipo)) {
-      throw new Error(`Tipo de chave inválido. Use: ${tiposValidos.join(', ')}`)
+      throw new Error('Tipo de chave inválido. Escolha CPF, e-mail, telefone ou chave aleatória.')
     }
     return prisma.chavePix.create({ data: { ...data, usuarioId } })
   }
@@ -127,7 +127,7 @@ export class SaqueService {
 
   async solicitarSaque(designerId: string, chavePixId: string, valor: number, chaveIdempotencia?: string) {
     if (valor < VALOR_MINIMO_SAQUE) {
-      throw new Error(`Valor mínimo de saque é ${formatCurrency(VALOR_MINIMO_SAQUE)}`)
+      throw new Error(`O valor mínimo de saque é ${formatCurrency(VALOR_MINIMO_SAQUE)}. Junte um pouco mais de saldo ou saque um valor maior.`)
     }
 
     /*
@@ -177,7 +177,7 @@ export class SaqueService {
           (faturasPagas._sum.valorLiquidoDesigner ?? 0) -
           (saquesAtivos._sum.valor ?? 0) -
           (disputasAbertas._sum.saldoBloqueado ?? 0)
-        if (valor > saldo) throw new Error('Saldo insuficiente para o saque solicitado')
+        if (valor > saldo) throw new Error('Saldo insuficiente para este saque. Confira o saldo disponível e tente um valor menor.')
 
         const criado = await tx.saque.create({
           data: {

@@ -14,7 +14,7 @@ export function validateQuery(schema: ZodSchema) {
       request.query = validatedQuery
     } catch (error: any) {
       return reply.status(400).send({
-        message: 'Parâmetros de query inválidos',
+        message: 'Confira os filtros enviados e tente de novo.',
         errors: error.errors?.map((err: any) => ({
           field: err.path.join('.'),
           message: err.message,
@@ -38,7 +38,7 @@ export function validateParams(schema: ZodSchema) {
       request.params = validatedParams
     } catch (error: any) {
       return reply.status(400).send({
-        message: 'Parâmetros de URL inválidos',
+        message: 'Endereço inválido. Confira o link e tente de novo.',
         errors: error.errors?.map((err: any) => ({
           field: err.path.join('.'),
           message: err.message,
@@ -62,7 +62,7 @@ export function validateBody(schema: ZodSchema) {
       request.body = validatedBody
     } catch (error: any) {
       return reply.status(400).send({
-        message: 'Dados da requisição inválidos',
+        message: 'Confira os dados enviados e tente de novo.',
         errors: error.errors?.map((err: any) => ({
           field: err.path.join('.'),
           message: err.message,
@@ -86,7 +86,7 @@ export async function validateCuidParam(
 
   if (!id) {
     return reply.status(400).send({
-      message: 'ID não fornecido',
+      message: 'Endereço inválido. Confira o link e tente de novo.',
       success: false,
     })
   }
@@ -107,7 +107,7 @@ export async function validateCuidParam(
   const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
   if (!cuidRegex.test(id) && !uuidRegex.test(id)) {
     return reply.status(400).send({
-      message: 'ID inválido.',
+      message: 'Endereço inválido. Confira o link e tente de novo.',
       success: false,
     })
   }
@@ -128,7 +128,7 @@ export async function validatePagination(
       const page = parseInt(query.page, 10)
       if (isNaN(page) || page < 1) {
         return reply.status(400).send({
-          message: 'Parâmetro "page" deve ser um número inteiro positivo',
+          message: 'Página inválida. Volte para a primeira página e tente de novo.',
           success: false,
         })
       }
@@ -142,7 +142,7 @@ export async function validatePagination(
       const limit = parseInt(query.limit, 10)
       if (isNaN(limit) || limit < 1 || limit > 100) {
         return reply.status(400).send({
-          message: 'Parâmetro "limit" deve ser um número entre 1 e 100',
+          message: 'Quantidade por página inválida: escolha entre 1 e 100.',
           success: false,
         })
       }
@@ -158,7 +158,7 @@ export async function validatePagination(
       // Limita tamanho da busca
       if (search.length > 100) {
         return reply.status(400).send({
-          message: 'Termo de busca muito longo (máximo 100 caracteres)',
+          message: 'Busca muito longa: use no máximo 100 caracteres.',
           success: false,
         })
       }
@@ -169,7 +169,7 @@ export async function validatePagination(
     }
   } catch (error: any) {
     return reply.status(400).send({
-      message: 'Parâmetros de paginação inválidos',
+      message: 'Confira a página pedida e tente de novo.',
       success: false,
     })
   }

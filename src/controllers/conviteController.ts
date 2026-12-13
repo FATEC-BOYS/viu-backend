@@ -18,7 +18,7 @@ export async function createConvite(request: FastifyRequest, reply: FastifyReply
     const { convidadoId } = request.body as any
 
     if (!convidadoId) {
-      reply.status(400).send({ message: 'convidadoId é obrigatório', success: false })
+      reply.status(400).send({ message: 'Escolha quem você quer convidar.', success: false })
       return
     }
 

@@ -67,7 +67,7 @@ export class AssinaturaService {
     const assinaturaAtiva = await prisma.assinatura.findFirst({
       where: { usuarioId, status: { in: ['ATIVA', 'PENDENTE'] } },
     })
-    if (assinaturaAtiva) throw new Error('Usuário já possui uma assinatura ativa')
+    if (assinaturaAtiva) throw new Error('Você já tem uma assinatura ativa. Cancele a atual antes de assinar outro plano.')
 
     if (plano.precoMensal === 0) {
       return prisma.assinatura.create({
@@ -113,7 +113,7 @@ export class AssinaturaService {
     if (!assinatura) throw new Error('Assinatura não encontrada')
     if (assinatura.usuarioId !== usuarioId) throw new Error('Acesso negado')
     if (!['ATIVA', 'PAUSADA'].includes(assinatura.status)) {
-      throw new Error('Assinatura não pode ser cancelada no status atual')
+      throw new Error('Esta assinatura não pode ser cancelada agora. Atualize a página e confira o status dela.')
     }
 
     // A cobrança recorrente para no gateway de qualquer forma: o que se

@@ -55,7 +55,9 @@ export function requirePlanLimit(resource: LimitResource) {
 
       if (uso >= limite) {
         reply.status(402).send({
-          message: `Limite do plano "${plano.nome}" atingido: ${limite} ${resource}. Faça upgrade para continuar.`,
+          message:
+            `Você já usa ${uso} de ${limite} ${resource} do plano "${plano.nome}". ` +
+            'Para criar mais, mude para um plano maior.',
           success: false,
           limitReached: true,
           resource,

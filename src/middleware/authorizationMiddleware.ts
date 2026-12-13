@@ -1,6 +1,11 @@
 import { FastifyRequest, FastifyReply } from 'fastify'
 import prisma from '../database/client.js'
-import { Permissao, TIPO_PERMISSIONS, EQUIPE_PAPEL_PERMISSIONS } from '../utils/permissions.js'
+import {
+  Permissao,
+  ROTULO_PERMISSAO,
+  TIPO_PERMISSIONS,
+  EQUIPE_PAPEL_PERMISSIONS,
+} from '../utils/permissions.js'
 import {
   PROJETO_ACCESS_SELECT,
   ProjetoAcesso,
@@ -19,14 +24,14 @@ export function requireRole(...roles: string[]) {
 
       if (!usuario) {
         return reply.status(401).send({
-          message: 'Usuário não autenticado',
+          message: 'Faça login para continuar.',
           success: false,
         })
       }
 
       if (!roles.includes(usuario.tipo)) {
         return reply.status(403).send({
-          message: 'Acesso negado: permissões insuficientes',
+          message: 'Você não tem permissão para acessar isto. Peça acesso a quem administra a conta.',
           success: false,
         })
       }
@@ -53,7 +58,7 @@ export function requirePermission(action: Permissao) {
     try {
       const usuario = (request as any).usuario
       if (!usuario) {
-        return reply.status(401).send({ message: 'Usuário não autenticado', success: false })
+        return reply.status(401).send({ message: 'Faça login para continuar.', success: false })
       }
 
       // 1. Global tipo check
@@ -95,7 +100,7 @@ export function requirePermission(action: Permissao) {
       }
 
       return reply.status(403).send({
-        message: `Acesso negado: permissão "${action}" necessária`,
+        message: `Você não tem permissão para ${ROTULO_PERMISSAO[action]}. Peça acesso a quem administra a conta ou a equipe.`,
         success: false,
         requiredPermission: action,
       })
@@ -126,7 +131,7 @@ export function requireOwnership(resourceType: 'usuario' | 'projeto') {
 
       if (!usuario) {
         return reply.status(401).send({
-          message: 'Usuário não autenticado',
+          message: 'Faça login para continuar.',
           success: false,
         })
       }
@@ -197,7 +202,7 @@ export function requireDesignerDoProjeto(
     try {
       const usuario = (request as any).usuario
       if (!usuario) {
-        return reply.status(401).send({ message: 'Usuário não autenticado', success: false })
+        return reply.status(401).send({ message: 'Faça login para continuar.', success: false })
       }
       if (usuario.tipo === 'ADMIN') return
 
@@ -327,7 +332,7 @@ export async function requireProjectAccess(
     const usuario = (request as any).usuario
 
     if (!usuario) {
-      return reply.status(401).send({ message: 'Usuário não autenticado', success: false })
+      return reply.status(401).send({ message: 'Faça login para continuar.', success: false })
     }
 
     if (usuario.tipo === 'ADMIN') return
@@ -411,7 +416,7 @@ export async function requireAuthor(
 
     if (!usuario) {
       return reply.status(401).send({
-        message: 'Usuário não autenticado',
+        message: 'Faça login para continuar.',
         success: false,
       })
     }

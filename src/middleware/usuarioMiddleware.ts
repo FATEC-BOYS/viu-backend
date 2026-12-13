@@ -25,7 +25,7 @@ export async function validateCreateUsuario(
     request.body = resultado
   } catch (error: any) {
     reply.status(400).send({
-      message: 'Dados inválidos',
+      message: 'Confira os dados enviados e tente de novo.',
       errors: error.errors,
       success: false,
     })
@@ -41,7 +41,7 @@ export async function validateResolverCliente(
     request.body = ResolverClienteRequestSchema.parse(request.body)
   } catch (error: any) {
     reply.status(400).send({
-      message: 'Dados inválidos',
+      message: 'Confira os dados enviados e tente de novo.',
       errors: error.errors,
       success: false,
     })
@@ -104,7 +104,7 @@ export async function validateUpdateUsuario(
     request.body = resultado
   } catch (error: any) {
     reply.status(400).send({
-      message: 'Dados inválidos',
+      message: 'Confira os dados enviados e tente de novo.',
       errors: error.errors,
       success: false,
     })
@@ -121,7 +121,7 @@ export async function validateLogin(
     request.body = resultado
   } catch (error: any) {
     reply.status(400).send({
-      message: 'Dados inválidos',
+      message: 'Confira os dados enviados e tente de novo.',
       errors: error.errors,
       success: false,
     })

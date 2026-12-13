@@ -25,6 +25,24 @@ export const PERMISSOES = {
 
 export type Permissao = (typeof PERMISSOES)[keyof typeof PERMISSOES]
 
+/**
+ * O nome da permissão para quem lê a tela. O valor (`criar_projeto`) é
+ * identificador de código e continua viajando em `requiredPermission` para a
+ * interface decidir o que desenhar — mas não é frase para a pessoa ler.
+ */
+export const ROTULO_PERMISSAO: Record<Permissao, string> = {
+  criar_projeto: 'criar projetos',
+  criar_arte: 'enviar artes',
+  editar_arte: 'editar artes',
+  aprovar_arte: 'aprovar artes',
+  editar_financeiro: 'mexer no financeiro',
+  ver_financeiro: 'ver o financeiro',
+  convidar_membro: 'convidar membros para a equipe',
+  gerenciar_equipe: 'gerenciar a equipe',
+  criar_feedback: 'comentar',
+  resolver_thread: 'resolver conversas',
+}
+
 // Permissions granted by global usuario.tipo
 export const TIPO_PERMISSIONS: Record<string, Permissao[]> = {
   ADMIN: Object.values(PERMISSOES) as Permissao[],

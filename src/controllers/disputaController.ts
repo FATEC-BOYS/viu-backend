@@ -10,7 +10,7 @@ export async function abrirDisputa(request: FastifyRequest, reply: FastifyReply)
     const { tipo, descricao, projetoId, faturaId } = request.body as any
 
     if (!tipo || !descricao || !projetoId) {
-      reply.status(400).send({ message: 'tipo, descricao e projetoId são obrigatórios', success: false })
+      reply.status(400).send({ message: 'Para abrir a disputa, escolha o assunto, descreva o problema e informe o projeto.', success: false })
       return
     }
 
@@ -101,7 +101,7 @@ export async function resolverDisputa(request: FastifyRequest, reply: FastifyRep
     const { resolucao, status } = request.body as any
 
     if (!resolucao || !status) {
-      reply.status(400).send({ message: 'resolucao e status são obrigatórios', success: false })
+      reply.status(400).send({ message: 'Para resolver a disputa, escreva a resolução e escolha o desfecho.', success: false })
       return
     }
 

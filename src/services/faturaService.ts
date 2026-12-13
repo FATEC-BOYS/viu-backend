@@ -104,7 +104,7 @@ function comValoresFormatados<T extends {
  * do outro lado não precisa saber qual das duas pegou: o controller casa
  * `/ja existe/` e devolve 409 nos dois casos.
  */
-const FATURA_ATIVA_EXISTENTE = 'Já existe uma fatura ativa para este projeto'
+const FATURA_ATIVA_EXISTENTE = 'Já existe uma fatura ativa para este projeto. Confira as faturas do projeto antes de gerar outra.'
 
 /**
  * O que o Postgres devolve quando o índice parcial recusa a segunda fatura.
@@ -158,7 +158,7 @@ export class FaturaService {
   ) {
     const projeto = await prisma.projeto.findUnique({ where: { id: projetoId } })
     if (!projeto) throw new Error('Projeto não encontrado')
-    if (!projeto.orcamento) throw new Error('Projeto não possui orçamento definido')
+    if (!projeto.orcamento) throw new Error('Defina o orçamento do projeto antes de gerar a fatura.')
 
     const requester = await prisma.usuario.findUnique({ where: { id: requesterId } })
     if (projeto.designerId !== requesterId && requester?.tipo !== 'ADMIN') {
@@ -265,7 +265,7 @@ export class FaturaService {
     })
     if (!fatura) throw new Error('Fatura não encontrada')
     if (fatura.clienteId !== usuarioId) throw new Error('Acesso negado')
-    if (fatura.status !== 'PENDENTE') throw new Error('Fatura não está pendente')
+    if (fatura.status !== 'PENDENTE') throw new Error('Esta fatura não está mais aguardando pagamento.')
 
     const aprovado = fatura.pagamentos.find((p) => p.status === 'APROVADO')
     if (aprovado) {

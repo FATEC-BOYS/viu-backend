@@ -163,8 +163,13 @@ export async function buildServer() {
     // sim — e o `Retry-After` continua no header para o cliente HTTP.
     errorResponseBuilder: (_request, context) => ({
       statusCode: 429,
-      error: 'Too Many Requests',
-      message: `Muitas tentativas. Espere ${context.after} e tente de novo.`,
+      error: 'Muitas tentativas',
+      // `context.after` é a janela como configurada, em inglês ("15 minutes"):
+      // sem traduzir, a frase saía "Espere 15 minutes e tente de novo".
+      message: `Muitas tentativas. Espere ${String(context.after)
+        .replace(/\bminutes?\b/g, 'minutos')
+        .replace(/\bhours?\b/g, 'horas')
+        .replace(/\bseconds?\b/g, 'segundos')} e tente de novo.`,
       success: false,
     }),
   })

@@ -88,7 +88,7 @@ export async function sairDaConta(request: FastifyRequest, reply: FastifyReply):
   try {
     const credencial = lerTokenDaRequisicao(request)
     if (!credencial) {
-      reply.status(401).send({ message: 'Token não fornecido', success: false })
+      reply.status(401).send({ message: 'Faça login para continuar.', success: false })
       return
     }
 

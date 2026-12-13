@@ -50,7 +50,7 @@ const ROTULO_TIPO: Record<DisputaTipo, string> = {
 export class DisputaService {
   async abrirDisputa(data: AbrirDisputaInput) {
     if (!TIPOS_VALIDOS.includes(data.tipo)) {
-      throw new Error(`Tipo de disputa inválido: ${data.tipo}`)
+      throw new Error('Tipo de disputa inválido. Escolha o assunto da disputa e tente de novo.')
     }
 
     const projeto = await prisma.projeto.findUnique({ where: { id: data.projetoId } })
@@ -221,7 +221,7 @@ export class DisputaService {
 
   async resolverDisputa(id: string, data: ResolverDisputaInput) {
     if (!STATUS_FINAIS.includes(data.status as DisputaStatus)) {
-      throw new Error(`Status de resolução inválido: ${data.status}`)
+      throw new Error('Desfecho inválido. Escolha como a disputa termina e tente de novo.')
     }
 
     const disputa = await prisma.disputa.findUnique({

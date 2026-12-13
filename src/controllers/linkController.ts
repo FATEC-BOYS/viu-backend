@@ -16,7 +16,7 @@ export async function createSharedLink(
   try {
     const usuario = (request as any).usuario
     if (!usuario?.id) {
-      reply.status(401).send({ message: 'Usuário não autenticado', success: false })
+      reply.status(401).send({ message: 'Faça login para continuar.', success: false })
       return
     }
 
@@ -52,7 +52,7 @@ export async function createSharedLink(
       reply.status(403).send({ message: 'Acesso negado', success: false })
       return
     }
-    if (error.message.includes('não encontrad')) {
+    if (error.message.includes('não encontrad') || error.message.includes('não está nesta arte')) {
       reply.status(400).send({ message: error.message, success: false })
       return
     }
@@ -75,7 +75,7 @@ export async function revokeLink(
       reply.status(403).send({ message: 'Acesso negado', success: false })
       return
     }
-    if (error.message.includes('não encontrad')) {
+    if (error.message.includes('não encontrad') || error.message.includes('não está nesta arte')) {
       reply.status(404).send({ message: error.message, success: false })
       return
     }
@@ -127,15 +127,14 @@ export async function createFeedbackViaLink(
     reply.status(201).send({ message: 'Feedback criado', data: feedback, success: true })
   } catch (error: any) {
     if (error.message === 'somenteLeitura') {
-      reply.status(403).send({ message: 'Este link é somente leitura — feedbacks não são permitidos', success: false })
+      reply.status(403).send({ message: 'Este link é só para ver: comentários não são permitidos aqui.', success: false })
       return
     }
+    // Pelo tipo, não pelo texto: a frase do link é copy e muda — foi assim
+    // que "Este link expirou" (sem "expirado") virou 500 neste catch.
     if (
-      error.message.includes('inválido') ||
-      error.message.includes('expirado') ||
-      error.message.includes('revogado') ||
-      error.message.includes('Limite') ||
-      error.message.includes('não encontrad')
+      error instanceof LinkIndisponivelError ||
+      error.message.includes('não encontrad') || error.message.includes('não está nesta arte')
     ) {
       reply.status(404).send({ message: error.message, success: false })
       return
@@ -190,15 +189,14 @@ export async function createAudioFeedbackViaLink(
   } catch (error: any) {
     if (error instanceof RascunhoAudioError) { reply.status(409).send({ message: error.message, success: false }); return }
     if (error.message === 'somenteLeitura') {
-      reply.status(403).send({ message: 'Este link é somente leitura — feedbacks não são permitidos', success: false })
+      reply.status(403).send({ message: 'Este link é só para ver: comentários não são permitidos aqui.', success: false })
       return
     }
+    // Pelo tipo, não pelo texto: a frase do link é copy e muda — foi assim
+    // que "Este link expirou" (sem "expirado") virou 500 neste catch.
     if (
-      error.message.includes('inválido') ||
-      error.message.includes('expirado') ||
-      error.message.includes('revogado') ||
-      error.message.includes('Limite') ||
-      error.message.includes('não encontrad')
+      error instanceof LinkIndisponivelError ||
+      error.message.includes('não encontrad') || error.message.includes('não está nesta arte')
     ) {
       reply.status(404).send({ message: error.message, success: false })
       return
@@ -252,22 +250,21 @@ export async function getAudioDoFeedbackViaLink(
       .header('Content-Disposition', `inline; filename="feedback-${id}.mp3"`)
       .send(buffer)
   } catch (error: any) {
+    // Pelo tipo, não pelo texto: a frase do link é copy e muda — foi assim
+    // que "Este link expirou" (sem "expirado") virou 500 neste catch.
     if (
-      error.message.includes('inválido') ||
-      error.message.includes('expirado') ||
-      error.message.includes('revogado') ||
-      error.message.includes('Limite') ||
-      error.message.includes('não encontrad')
+      error instanceof LinkIndisponivelError ||
+      error.message.includes('não encontrad') || error.message.includes('não está nesta arte')
     ) {
       reply.status(404).send({ message: error.message, success: false })
       return
     }
-    if (error.message.includes('não possui conteúdo')) {
+    if (error.message.includes('não tem texto para ouvir')) {
       reply.status(400).send({ message: error.message, success: false })
       return
     }
     if (error.message.includes('OPENAI_API_KEY')) {
-      reply.status(503).send({ message: 'Serviço de síntese não configurado', success: false })
+      reply.status(503).send({ message: 'Ouvir este comentário não está disponível agora. Tente de novo mais tarde.', success: false })
       return
     }
     erroInterno(request, reply, error, 'Erro ao gerar áudio do feedback')
@@ -304,7 +301,7 @@ export async function updateLink(
       reply.status(403).send({ message: 'Acesso negado', success: false })
       return
     }
-    if (error.message.includes('não encontrad')) {
+    if (error.message.includes('não encontrad') || error.message.includes('não está nesta arte')) {
       reply.status(404).send({ message: error.message, success: false })
       return
     }
@@ -327,7 +324,7 @@ export async function deleteLink(
       reply.status(403).send({ message: 'Acesso negado', success: false })
       return
     }
-    if (error.message.includes('não encontrad')) {
+    if (error.message.includes('não encontrad') || error.message.includes('não está nesta arte')) {
       reply.status(404).send({ message: error.message, success: false })
       return
     }

@@ -111,7 +111,7 @@ describe('o que mais impede uma fatura de nascer', () => {
       id: PROJETO, nome: 'Site', orcamento: null, designerId: DESIGNER, clienteId: CLIENTE,
     })
     await expect(service.criarFatura(PROJETO, DESIGNER)).rejects.toThrow(
-      'Projeto não possui orçamento definido',
+      'Defina o orçamento do projeto antes de gerar a fatura.',
     )
   })
 

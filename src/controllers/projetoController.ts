@@ -3,6 +3,11 @@ import { ProjetoService, ListProjetosParams } from '../services/projetoService.j
 import { evaluateBriefing } from '../services/evalForgeService.js'
 import { isMembroEquipe } from '../services/equipeService.js'
 import { criarConvite } from '../services/conviteService.js'
+import {
+  criarPrimeiraEntrega,
+  PrimeiraEntregaDados,
+} from '../services/primeiraEntregaService.js'
+import { sendAvisoDeContaCriadaPorTerceiro } from '../services/emailVerificationService.js'
 import { erroInterno } from '../utils/erroInterno.js'
 
 const projetoService = new ProjetoService()
@@ -160,6 +165,63 @@ export async function createProjeto(request: FastifyRequest, reply: FastifyReply
       return
     }
     erroInterno(request, reply, error, 'Erro ao criar projeto')
+  }
+}
+
+/**
+ * Primeira entrega do onboarding: cliente + projeto numa chamada só.
+ *
+ * Substitui o par `POST /clientes` → `POST /projetos` sem mudar as regras de
+ * nenhum dos dois: conta do cliente nasce sem senha e é avisada por e-mail,
+ * projeto nasce em RASCUNHO e o cliente recebe o convite para aceitar.
+ * Quem cria é o designer da entrega — cliente ou admin chamando aqui criaria
+ * projeto com designer de outro papel, que é o que `POST /projetos` recusa.
+ */
+export async function createPrimeiraEntrega(
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<void> {
+  try {
+    const usuario = (request as any).usuario
+    if (usuario?.tipo !== 'DESIGNER') {
+      reply.status(403).send({
+        message: 'Só designers podem criar a primeira entrega. Entre com uma conta de designer para continuar.',
+        success: false,
+      })
+      return
+    }
+
+    const { projeto, cliente, clienteReutilizado } = await criarPrimeiraEntrega(
+      usuario.id,
+      request.body as PrimeiraEntregaDados,
+    )
+
+    // Ninguém é cadastrado em silêncio — mesmo aviso de `POST /clientes`, e
+    // só para conta nova: quem já tinha conta recebe o convite do projeto.
+    if (!clienteReutilizado) {
+      sendAvisoDeContaCriadaPorTerceiro(cliente.id, cliente.email, {
+        nome: usuario?.nome ?? 'Um designer',
+        email: usuario?.email ?? '',
+      }).catch((err) =>
+        request.log.error({ err }, 'Falha ao avisar cliente cadastrado por terceiro'),
+      )
+    }
+
+    criarConvite(projeto.id, cliente.id, usuario.id).catch((err) =>
+      request.log.error({ err }, 'Falha ao criar convite da primeira entrega'),
+    )
+
+    reply.status(201).send({
+      message: 'Primeira entrega criada com sucesso',
+      data: { projeto, cliente, clienteReutilizado },
+      success: true,
+    })
+  } catch (error: any) {
+    if (error?.codigo === 'EMAIL_EM_USO') {
+      reply.status(409).send({ message: error.message, codigo: error.codigo, success: false })
+      return
+    }
+    erroInterno(request, reply, error, 'Erro ao criar a primeira entrega')
   }
 }
 

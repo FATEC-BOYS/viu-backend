@@ -67,7 +67,7 @@ export class PasswordResetService {
       select: { id: true },
     })
     if (!usuario) {
-      throw new Error('Token inválido ou expirado')
+      throw new Error('Este link está expirado ou já foi usado. Peça um novo para redefinir sua senha.')
     }
 
     const newHash = await bcrypt.hash(newPassword, 10)
@@ -86,7 +86,7 @@ export class PasswordResetService {
           passwordResetExpiresAt: null,
         },
       })
-      if (count === 0) throw new Error('Token inválido ou expirado')
+      if (count === 0) throw new Error('Este link está expirado ou já foi usado. Peça um novo para redefinir sua senha.')
       await tx.sessao.updateMany({
         where: { usuarioId: usuario.id, ativo: true },
         data: { ativo: false },

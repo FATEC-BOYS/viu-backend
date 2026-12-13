@@ -194,7 +194,7 @@ describe('SaqueService.processarSaque', () => {
 
   it('lança erro em transição inválida', async () => {
     vi.mocked(prisma.saque.findUnique).mockResolvedValue({ id: 's1', status: 'CONCLUIDO', valor: 1000, designerId: 'd1' } as any)
-    await expect(service.processarSaque('s1', 'SOLICITADO')).rejects.toThrow('é terminal')
+    await expect(service.processarSaque('s1', 'SOLICITADO')).rejects.toThrow('não pode mais mudar de status')
   })
 
   it('atualiza saque sem ledger para transição não-terminal', async () => {

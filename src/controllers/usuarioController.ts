@@ -165,7 +165,7 @@ export async function createUsuario(request: FastifyRequest, reply: FastifyReply
 
     reply.status(201).send({ message: 'Usuário criado com sucesso. Verifique seu e-mail para ativar a conta.', data: usuario, success: true })
   } catch (error: any) {
-    if (error?.codigo === 'EMAIL_EM_USO' || error.message.includes('Email já está em uso')) {
+    if (error?.codigo === 'EMAIL_EM_USO') {
       /*
        * O `codigo` vai junto porque a tela de cadastro precisa distinguir este
        * caso: é o único com um próximo passo — entrar, ou definir a senha de
@@ -190,7 +190,7 @@ export async function updateUsuario(request: FastifyRequest, reply: FastifyReply
       reply.status(404).send({ message: error.message, success: false })
       return
     }
-    if (error.message.includes('Email já está em uso')) {
+    if (error?.codigo === 'EMAIL_EM_USO') {
       reply.status(400).send({ message: error.message, success: false })
       return
     }
@@ -261,7 +261,7 @@ export async function getCurrentUser(request: FastifyRequest, reply: FastifyRepl
     // Corrigido: era (request as any).user, deve ser .usuario (definido pelo authMiddleware)
     const userId = (request as any).usuario?.id
     if (!userId) {
-      reply.status(401).send({ message: 'Não autorizado', success: false })
+      reply.status(401).send({ message: 'Faça login para continuar.', success: false })
       return
     }
     const usuario = await usuarioService.getUsuarioById(userId)
@@ -298,7 +298,7 @@ export async function uploadAvatar(request: FastifyRequest, reply: FastifyReply)
     const { id } = request.params as { id: string }
 
     if (usuario?.id !== id) {
-      reply.status(403).send({ message: 'Não autorizado', success: false })
+      reply.status(403).send({ message: 'Faça login para continuar.', success: false })
       return
     }
 
@@ -336,7 +336,7 @@ export async function buscarUsuarios(request: FastifyRequest, reply: FastifyRepl
   try {
     const { q, limit = 5 } = (request.query || {}) as { q?: string; limit?: number }
     if (!q || q.trim().length < 3) {
-      return reply.status(400).send({ message: 'Parâmetro "q" deve ter ao menos 3 caracteres', success: false })
+      return reply.status(400).send({ message: 'Digite pelo menos 3 caracteres para buscar.', success: false })
     }
     const data = await usuarioService.buscarUsuarios(q, Number(limit))
     reply.send({ data, success: true })

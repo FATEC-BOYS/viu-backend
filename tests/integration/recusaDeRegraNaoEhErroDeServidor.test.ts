@@ -110,7 +110,7 @@ describe('transição que o produto não permite', () => {
     const res = await mudarStatus('CONCLUIDO', 'EM_ANDAMENTO')
 
     expect(res.json().message).toBe(
-      'Projeto em status "CONCLUIDO" é terminal e não pode ser alterado',
+      'Projeto concluído não pode mais mudar de status.',
     )
   })
 
@@ -118,7 +118,7 @@ describe('transição que o produto não permite', () => {
     const res = await mudarStatus('RASCUNHO', 'PAUSADO')
 
     expect(res.statusCode).toBe(409)
-    expect(res.json().message).toContain('Permitido: EM_ANDAMENTO, CANCELADO')
+    expect(res.json().message).toContain('Daqui, só pode: em andamento, cancelado')
   })
 
   /*
@@ -196,7 +196,7 @@ describe('os endpoints que não passavam pelo funil', () => {
 
     expect(res.statusCode).toBe(409)
     expect(res.json().message).toBe(
-      'Disputa em status "RESOLVIDA_CLIENTE" é terminal e não pode ser alterado',
+      'Disputa resolvida a favor do cliente não pode mais mudar de status.',
     )
     expect(db.disputa.update).not.toHaveBeenCalled()
   })

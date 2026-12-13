@@ -127,7 +127,7 @@ export async function verifyEmail(rawToken: string): Promise<void> {
   })
 
   if (!usuario) {
-    throw new Error('Token inválido ou expirado')
+    throw new Error('Este link está expirado ou já foi usado. Peça um novo para confirmar seu e-mail.')
   }
 
   if (usuario.emailVerificado) {

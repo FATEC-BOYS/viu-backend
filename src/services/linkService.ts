@@ -88,16 +88,16 @@ export class LinkService {
     arteId: string | null
   }) {
     if (link.revogado) {
-      throw new LinkIndisponivelError('REVOGADO', 'Link revogado')
+      throw new LinkIndisponivelError('REVOGADO', 'Este link foi revogado por quem compartilhou. Peça um novo para ver a arte.')
     }
     if (link.expiraEm && new Date(link.expiraEm) < new Date()) {
-      throw new LinkIndisponivelError('EXPIRADO', 'Link expirado', new Date(link.expiraEm))
+      throw new LinkIndisponivelError('EXPIRADO', 'Este link expirou. Peça um novo para ver a arte.', new Date(link.expiraEm))
     }
     if (link.limiteTentativas !== null && link.acessos >= link.limiteTentativas) {
-      throw new LinkIndisponivelError('LIMITE_ATINGIDO', 'Limite de acessos atingido')
+      throw new LinkIndisponivelError('LIMITE_ATINGIDO', 'Este link atingiu o limite de acessos. Peça um novo para ver a arte.')
     }
     if (link.tipo !== 'ARTE' || !link.arteId) {
-      throw new LinkIndisponivelError('TIPO_NAO_SUPORTADO', 'Tipo de link não suportado')
+      throw new LinkIndisponivelError('TIPO_NAO_SUPORTADO', 'Este link não leva a uma arte. Confira o endereço ou peça um novo.')
     }
   }
 
@@ -123,14 +123,14 @@ export class LinkService {
    */
   async destinoDoToken(token: string): Promise<{ arteId: string }> {
     const link = await prisma.linkCompartilhado.findUnique({ where: { token } })
-    if (!link) throw new LinkIndisponivelError('NAO_ENCONTRADO', 'Link inválido')
+    if (!link) throw new LinkIndisponivelError('NAO_ENCONTRADO', 'Este link não vale mais. Confira o endereço ou peça um novo.')
     this.assertLinkValid(link)
     return { arteId: link.arteId! }
   }
 
   async resolveArteIdFromToken(token: string): Promise<string> {
     const link = await prisma.linkCompartilhado.findUnique({ where: { token } })
-    if (!link) throw new LinkIndisponivelError('NAO_ENCONTRADO', 'Link inválido')
+    if (!link) throw new LinkIndisponivelError('NAO_ENCONTRADO', 'Este link não vale mais. Confira o endereço ou peça um novo.')
     this.assertLinkValid(link)
     if (link.somenteLeitura) throw new Error('somenteLeitura')
     return link.arteId!
@@ -188,7 +188,7 @@ export class LinkService {
 
   async listarVersoesPorToken(token: string) {
     const link = await prisma.linkCompartilhado.findUnique({ where: { token } })
-    if (!link) throw new LinkIndisponivelError('NAO_ENCONTRADO', 'Link inválido')
+    if (!link) throw new LinkIndisponivelError('NAO_ENCONTRADO', 'Este link não vale mais. Confira o endereço ou peça um novo.')
     this.assertLinkValid(link)
     const versoes = await prisma.arteVersao.findMany({
       where: { arteId: link.arteId! }, orderBy: { numero: 'desc' },
@@ -199,7 +199,7 @@ export class LinkService {
 
   async getPreviewByToken(token: string) {
     const link = await prisma.linkCompartilhado.findUnique({ where: { token } })
-    if (!link) throw new LinkIndisponivelError('NAO_ENCONTRADO', 'Link inválido')
+    if (!link) throw new LinkIndisponivelError('NAO_ENCONTRADO', 'Este link não vale mais. Confira o endereço ou peça um novo.')
 
     // O motivo viaja até a tela. Ver `LinkIndisponivelError`.
     this.assertLinkValid(link)

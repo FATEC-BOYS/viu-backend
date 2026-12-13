@@ -42,7 +42,7 @@ export async function authenticate(
 ): Promise<void> {
   const credencial = lerTokenDaRequisicao(request)
   if (!credencial) {
-    reply.status(401).send({ message: 'Token não fornecido', success: false })
+    reply.status(401).send({ message: 'Faça login para continuar.', success: false })
     return
   }
 
@@ -51,7 +51,7 @@ export async function authenticate(
     !METODOS_SEGUROS.has(request.method) &&
     !origemPermitida(request)
   ) {
-    reply.status(403).send({ message: 'Origem não autorizada', success: false })
+    reply.status(403).send({ message: 'Não foi possível confirmar a origem desta ação. Recarregue a página e tente de novo.', success: false })
     return
   }
 
@@ -65,7 +65,7 @@ export async function authenticate(
   try {
     ({ payload } = await jwtVerify(token, secret))
   } catch {
-    reply.status(401).send({ message: 'Token inválido ou expirado', success: false })
+    reply.status(401).send({ message: 'Sua sessão expirou. Faça login de novo.', success: false })
     return
   }
 
@@ -81,7 +81,7 @@ export async function authenticate(
       },
     })
     if (!sessao) {
-      reply.status(401).send({ message: 'Sessão inválida ou revogada', success: false })
+      reply.status(401).send({ message: 'Sua sessão não vale mais. Faça login de novo.', success: false })
       return
     }
 
@@ -99,7 +99,7 @@ export async function authenticate(
       | { id: string; email: string; nome: string; tipo: string; ativo: boolean }
       | undefined
     if (dono && (!dono.ativo || dono.id !== payload.sub)) {
-      reply.status(401).send({ message: 'Sessão inválida ou revogada', success: false })
+      reply.status(401).send({ message: 'Sua sessão não vale mais. Faça login de novo.', success: false })
       return
     }
 
