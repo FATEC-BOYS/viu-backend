@@ -44,8 +44,8 @@ ALTER TABLE "sessoes" ALTER COLUMN "token_hash" SET NOT NULL;
 ALTER TABLE "sessoes" DROP COLUMN IF EXISTS "token";
 ALTER TABLE "sessoes" DROP COLUMN IF EXISTS "refreshToken";
 
-CREATE UNIQUE INDEX IF NOT EXISTS "sessoes_token_hash_key" ON "sessoes"("token_hash");
-CREATE UNIQUE INDEX IF NOT EXISTS "sessoes_refresh_token_hash_key" ON "sessoes"("refresh_token_hash");
+CREATE UNIQUE INDEX IF NOT EXISTS "sessoes_tokenHash_key" ON "sessoes"("token_hash");
+CREATE UNIQUE INDEX IF NOT EXISTS "sessoes_refreshTokenHash_key" ON "sessoes"("refresh_token_hash");
 CREATE INDEX IF NOT EXISTS "sessoes_tokenHash_idx" ON "sessoes"("token_hash");
 CREATE INDEX IF NOT EXISTS "sessoes_refreshTokenHash_idx" ON "sessoes"("refresh_token_hash");
 
@@ -64,7 +64,7 @@ UPDATE "ledger_entries" l
 CREATE UNIQUE INDEX IF NOT EXISTS "ledger_entries_referencia_key" ON "ledger_entries"("referencia");
 
 ALTER TABLE "saques" ADD COLUMN IF NOT EXISTS "chave_idempotencia" TEXT;
-CREATE UNIQUE INDEX IF NOT EXISTS "saques_chave_idempotencia_key" ON "saques"("chave_idempotencia");
+CREATE UNIQUE INDEX IF NOT EXISTS "saques_chaveIdempotencia_key" ON "saques"("chave_idempotencia");
 
 UPDATE "usuarios"
    SET "passwordResetToken" = NULL, "passwordResetExpiresAt" = NULL
