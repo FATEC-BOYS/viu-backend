@@ -1,7 +1,7 @@
 import { FastifyRequest, FastifyReply } from 'fastify'
 import { PasswordResetService } from '../services/passwordResetService.js'
 import { verifyEmail, resendVerificationEmail } from '../services/emailVerificationService.js'
-import { UsuarioService, RefreshTokenInvalidoError } from '../services/usuarioService.js'
+import { UsuarioService, RefreshTokenInvalidoError, verificarDesafio2FA } from '../services/usuarioService.js'
 import { TwoFactorService } from '../services/twoFactorService.js'
 import {
   definirCookiesDeSessao,
@@ -117,8 +117,12 @@ export async function refreshTokenHandler(request: FastifyRequest, reply: Fastif
 export async function logoutHandler(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   try {
     const credencial = lerTokenDaRequisicao(request)
-    if (credencial) {
-      await usuarioService.logout(credencial.token)
+    const refresh = lerRefreshTokenDaRequisicao(request)
+    if (credencial || refresh) {
+      // Sem cookie de acesso (vencido, o navegador não envia) o refresh é o
+      // que ainda mantém a sessão viva — revogar só o acesso deixava o
+      // "sair" sem efeito no servidor.
+      await usuarioService.logout(credencial?.token ?? '', refresh)
     }
   } catch (erro) {
     // Sempre responde sucesso — a limpeza do lado do cliente acontece de todo
@@ -132,7 +136,19 @@ export async function logoutHandler(request: FastifyRequest, reply: FastifyReply
 
 export async function twoFactorLoginHandler(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   try {
-    const { userId, code } = request.body as { userId: string; code: string }
+    const { desafio2FA, userId: userIdInformado, code } = request.body as {
+      desafio2FA: string
+      userId?: string
+      code: string
+    }
+
+    // O usuário sai do desafio assinado, não do corpo: userId solto não
+    // prova que a senha foi apresentada.
+    const userId = await verificarDesafio2FA(desafio2FA)
+    if (userIdInformado && userIdInformado !== userId) {
+      reply.status(400).send({ message: 'Desafio de 2FA inválido ou expirado. Faça login novamente.', success: false })
+      return
+    }
 
     const verified = await twoFactorService.verifyTwoFactorCode(userId, code)
     if (!verified.valid) {

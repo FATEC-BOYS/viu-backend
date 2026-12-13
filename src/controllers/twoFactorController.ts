@@ -6,6 +6,7 @@ import { FastifyRequest, FastifyReply } from 'fastify'
 import { twoFactorService } from '../services/twoFactorService.js'
 import { auditLogService } from '../services/auditLogService.js'
 import { erroInterno } from '../utils/erroInterno.js'
+import { verificarDesafio2FA } from '../services/usuarioService.js'
 
 /**
  * POST /2fa/setup
@@ -174,17 +175,23 @@ export async function verifyTwoFactorCode(
   reply: FastifyReply,
 ): Promise<void> {
   try {
-    const { userId, code } = request.body as { userId: string; code: string }
+    const { desafio2FA, code } = request.body as { desafio2FA: string; code: string }
 
-    if (!userId || !code) {
+    if (!desafio2FA || !code) {
       reply.status(400).send({
-        message: 'ID do usuário e código são obrigatórios',
+        message: 'Desafio de 2FA e código são obrigatórios',
         success: false,
       })
       return
     }
 
-    const result = await twoFactorService.verifyTwoFactorCode(userId, code)
+    // Usuário sai do desafio assinado (senha já conferida), nunca do corpo;
+    // e conferir aqui não consome código de backup — quem consome é
+    // POST /auth/2fa/login, uma vez só.
+    const userId = await verificarDesafio2FA(desafio2FA)
+    const result = await twoFactorService.verifyTwoFactorCode(userId, code, {
+      consumirBackup: false,
+    })
 
     if (result.valid) {
       reply.status(200).send({

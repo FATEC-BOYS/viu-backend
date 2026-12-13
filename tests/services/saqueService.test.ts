@@ -180,6 +180,13 @@ describe('SaqueService.solicitarSaque — disputas', () => {
 // ─── processarSaque ───────────────────────────────────────────────────────
 
 describe('SaqueService.processarSaque', () => {
+  beforeEach(() => {
+    // A implementação de $transaction de testes anteriores persiste no mock.
+    vi.mocked(prisma.$transaction).mockImplementation(async (arg: any) =>
+      typeof arg === 'function' ? arg(prisma) : Promise.all(arg),
+    )
+  })
+
   it('lança erro se saque não encontrado', async () => {
     vi.mocked(prisma.saque.findUnique).mockResolvedValue(null)
     await expect(service.processarSaque('s1', 'PROCESSANDO')).rejects.toThrow('não encontrado')
@@ -191,20 +198,27 @@ describe('SaqueService.processarSaque', () => {
   })
 
   it('atualiza saque sem ledger para transição não-terminal', async () => {
-    vi.mocked(prisma.saque.findUnique).mockResolvedValue({ id: 's1', status: 'SOLICITADO', valor: 1000, designerId: 'd1' } as any)
-    vi.mocked(prisma.saque.update).mockResolvedValue({ id: 's1', status: 'PROCESSANDO' } as any)
+    vi.mocked(prisma.saque.findUnique)
+      .mockResolvedValueOnce({ id: 's1', status: 'SOLICITADO', valor: 1000, designerId: 'd1' } as any)
+      .mockResolvedValue({ id: 's1', status: 'PROCESSANDO', valor: 1000, designerId: 'd1' } as any)
+    vi.mocked(prisma.saque.updateMany).mockResolvedValue({ count: 1 } as any)
 
     const result = await service.processarSaque('s1', 'PROCESSANDO')
     expect(result.status).toBe('PROCESSANDO')
-    expect(prisma.$transaction).not.toHaveBeenCalled()
+    expect(prisma.ledgerEntry.upsert).not.toHaveBeenCalled()
   })
 
   it('usa transação e cria ledger DEBITO quando → CONCLUIDO', async () => {
-    vi.mocked(prisma.saque.findUnique).mockResolvedValue({ id: 's2', status: 'PROCESSANDO', valor: 5000, designerId: 'd1' } as any)
-    vi.mocked(prisma.$transaction).mockResolvedValue([{ id: 's2', status: 'CONCLUIDO' }, {}] as any)
+    vi.mocked(prisma.saque.findUnique)
+      .mockResolvedValueOnce({ id: 's2', status: 'PROCESSANDO', valor: 5000, designerId: 'd1' } as any)
+      .mockResolvedValue({ id: 's2', status: 'CONCLUIDO', valor: 5000, designerId: 'd1' } as any)
+    vi.mocked(prisma.saque.updateMany).mockResolvedValue({ count: 1 } as any)
 
     const result = await service.processarSaque('s2', 'CONCLUIDO')
     expect(prisma.$transaction).toHaveBeenCalled()
+    expect(prisma.ledgerEntry.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { referencia: 'saque:s2' } }),
+    )
     expect(result.status).toBe('CONCLUIDO')
   })
 })

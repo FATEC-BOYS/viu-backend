@@ -2,6 +2,7 @@ import { FastifyRequest, FastifyReply } from 'fastify'
 import { SessaoService, ListSessoesParams } from '../services/sessaoService.js'
 import { lerTokenDaRequisicao } from '../utils/authCookies.js'
 import { erroInterno } from '../utils/erroInterno.js'
+import { hashTokenDeSessao } from '../utils/tokenHash.js'
 
 const sessaoService = new SessaoService()
 
@@ -55,7 +56,7 @@ export async function revokeSessao(
       return
     }
     const currentToken = tokenAtual(request)
-    if (sessao.token === currentToken) {
+    if (currentToken && sessao.tokenHash === hashTokenDeSessao(currentToken)) {
       reply.status(400).send({ message: 'Não é possível revogar a sessão atual por este endpoint. Use POST /auth/logout.', success: false })
       return
     }

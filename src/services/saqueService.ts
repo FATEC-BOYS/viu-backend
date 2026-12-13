@@ -125,9 +125,25 @@ export class SaqueService {
     }
   }
 
-  async solicitarSaque(designerId: string, chavePixId: string, valor: number) {
+  async solicitarSaque(designerId: string, chavePixId: string, valor: number, chaveIdempotencia?: string) {
     if (valor < VALOR_MINIMO_SAQUE) {
       throw new Error(`Valor mínimo de saque é ${formatCurrency(VALOR_MINIMO_SAQUE)}`)
+    }
+
+    /*
+     * Duplo clique/retry com a mesma chave devolve o saque que já existe —
+     * sem isto, dois cliques criavam dois saques e dividiam o saldo, e a
+     * pessoa só percebia no extrato.
+     */
+    if (chaveIdempotencia) {
+      const existente = await prisma.saque.findUnique({
+        where: { chaveIdempotencia },
+        include: { chavePix: true },
+      })
+      if (existente) {
+        if (existente.designerId !== designerId) throw new Error('Acesso negado')
+        return comValoresFormatados(existente)
+      }
     }
 
     // SERIALIZABLE isolation: PostgreSQL serializes concurrent saque requests for the same
@@ -164,7 +180,13 @@ export class SaqueService {
         if (valor > saldo) throw new Error('Saldo insuficiente para o saque solicitado')
 
         const criado = await tx.saque.create({
-          data: { designerId, chavePixId, valor, status: 'SOLICITADO' },
+          data: {
+            designerId,
+            chavePixId,
+            valor,
+            status: 'SOLICITADO',
+            ...(chaveIdempotencia ? { chaveIdempotencia } : {}),
+          },
           include: { chavePix: true },
         })
         // Pelo mesmo formatador das listagens: a tela insere este objeto
@@ -180,25 +202,46 @@ export class SaqueService {
   async processarSaque(id: string, novoStatus: string) {
     const saque = await prisma.saque.findUnique({ where: { id } })
     if (!saque) throw new Error('Saque não encontrado')
+
+    /*
+     * Repetir o mesmo status é sucesso, não erro: duplo clique do admin em
+     * "concluir" respondia 409 na segunda vez e, pior, a corrida entre os
+     * dois cliques podia lançar o DEBITO duas vezes no ledger.
+     */
+    if (saque.status === novoStatus) return saque
+
     assertValidTransition('Saque', SAQUE_TRANSITIONS, saque.status, novoStatus)
 
-    if (novoStatus === 'CONCLUIDO') {
-      const [saqueAtualizado] = await prisma.$transaction([
-        prisma.saque.update({ where: { id }, data: { status: novoStatus } }),
-        prisma.ledgerEntry.create({
-          data: {
+    /*
+     * CAS no status lido + ledger por upsert na referência única: exatamente
+     * um processamento conclui e lança; o outro recebe o saque já no estado
+     * pedido.
+     */
+    return prisma.$transaction(async (tx) => {
+      const { count } = await tx.saque.updateMany({
+        where: { id, status: saque.status },
+        data: { status: novoStatus },
+      })
+      if (count === 0) {
+        const atual = await tx.saque.findUnique({ where: { id } })
+        if (atual && atual.status === novoStatus) return atual
+        throw new Error('Saque foi alterado por outra operação. Recarregue e tente de novo.')
+      }
+      if (novoStatus === 'CONCLUIDO') {
+        await tx.ledgerEntry.upsert({
+          where: { referencia: `saque:${id}` },
+          update: {},
+          create: {
             tipo: 'DEBITO',
             valor: saque.valor,
             descricao: 'Saque concluído',
             referencia: `saque:${id}`,
             designerId: saque.designerId,
           },
-        }),
-      ])
-      return saqueAtualizado
-    }
-
-    return prisma.saque.update({ where: { id }, data: { status: novoStatus } })
+        })
+      }
+      return tx.saque.findUnique({ where: { id } })
+    })
   }
 
   async listarSaques(designerId: string) {

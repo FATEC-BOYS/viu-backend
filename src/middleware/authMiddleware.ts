@@ -1,9 +1,10 @@
 import { FastifyRequest, FastifyReply } from 'fastify'
 import { jwtVerify } from 'jose'
-import { getJWTSecret, env } from '../config/env.js'
+import { getJWTSecret, origensPermitidas } from '../config/env.js'
 import prisma from '../database/client.js'
 import { lerTokenDaRequisicao } from '../utils/authCookies.js'
 import { erroInterno } from '../utils/erroInterno.js'
+import { hashTokenDeSessao } from '../utils/tokenHash.js'
 
 const METODOS_SEGUROS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
@@ -32,9 +33,7 @@ const SAIDAS_DA_IMPERSONACAO = new Set(['/admin/impersonar/sair', '/auth/logout'
 function origemPermitida(request: FastifyRequest): boolean {
   const origin = request.headers.origin
   if (!origin) return false
-  return env.ALLOWED_ORIGINS.split(',')
-    .map((o) => o.trim())
-    .includes(origin)
+  return origensPermitidas().includes(origin)
 }
 
 export async function authenticate(
@@ -73,19 +72,42 @@ export async function authenticate(
   try {
     // Verify session is still active (enables token revocation via DELETE /sessoes/:id)
     const sessao = await prisma.sessao.findFirst({
-      where: { token, ativo: true, expiresAt: { gt: new Date() } },
-      select: { id: true, impersonadoPorId: true },
+      where: { tokenHash: hashTokenDeSessao(token), ativo: true, expiresAt: { gt: new Date() } },
+      select: {
+        id: true,
+        usuarioId: true,
+        impersonadoPorId: true,
+        usuario: { select: { id: true, email: true, nome: true, tipo: true, ativo: true } },
+      },
     })
     if (!sessao) {
       reply.status(401).send({ message: 'Sessão inválida ou revogada', success: false })
       return
     }
 
+    /*
+     * Tipo, nome e ativo vêm do BANCO, não das claims do JWT.
+     *
+     * O token vive 7 dias: quem era ADMIN e foi rebaixado — ou desativado —
+     * continuava com o papel antigo até o token vencer, porque o authenticate
+     * confiava no payload assinado na emissão. A sessão já era lida a cada
+     * requisição; reler o usuário junto custa um join e fecha a janela.
+     * `usuario` ausente só acontece em mock de teste; em produção o include
+     * sempre traz a linha (FK), e conta inativa é recusada aqui.
+     */
+    const dono = (sessao as any).usuario as
+      | { id: string; email: string; nome: string; tipo: string; ativo: boolean }
+      | undefined
+    if (dono && (!dono.ativo || dono.id !== payload.sub)) {
+      reply.status(401).send({ message: 'Sessão inválida ou revogada', success: false })
+      return
+    }
+
     (request as any).usuario = {
-      id: payload.sub as string,
-      email: payload['email'] as string,
-      nome: payload['nome'] as string,
-      tipo: payload['tipo'] as string,
+      id: dono?.id ?? (payload.sub as string),
+      email: dono?.email ?? (payload['email'] as string),
+      nome: dono?.nome ?? (payload['nome'] as string),
+      tipo: dono?.tipo ?? (payload['tipo'] as string),
       // Quem está realmente dentro, quando isto é uma impersonação. Sai da
       // linha da sessão e não de uma claim do JWT: assim revogar no banco tem
       // efeito imediato, e não existem duas fontes para o mesmo fato.

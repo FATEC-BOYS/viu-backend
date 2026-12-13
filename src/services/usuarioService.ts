@@ -1,10 +1,12 @@
 import prisma from '../database/client.js'
 import bcrypt from 'bcryptjs'
-import { SignJWT } from 'jose'
+import { SignJWT, jwtVerify } from 'jose'
 import { getJWTSecret, env } from '../config/env.js'
 import { parseJwtExpiry } from '../utils/jwt.js'
 import { randomUUID, randomBytes } from 'crypto'
 import { assinarAvatar } from '../utils/storage.js'
+import { hashTokenDeSessao } from '../utils/tokenHash.js'
+import { normalizarEmail } from '../utils/email.js'
 
 export class RefreshTokenInvalidoError extends Error {
   constructor() {
@@ -53,6 +55,89 @@ export class ContaIndisponivelError extends Error {
     super('Esta conta não está mais ativa no VIU.')
     this.name = 'ContaIndisponivelError'
   }
+}
+
+/** Credencial recusada no login — uma mensagem só, sem dizer qual parte. */
+export class CredenciaisInvalidasError extends Error {
+  readonly codigo = 'CREDENCIAIS_INVALIDAS'
+  constructor() {
+    super('Email ou senha inválidos')
+    this.name = 'CredenciaisInvalidasError'
+  }
+}
+
+/**
+ * Conta existe mas ainda não tem senha (criada pelo designer no wizard).
+ * A mensagem antiga falava em "login social", que não existe no produto —
+ * e, pior, o controller não reconhecia a frase e respondia 500 "Erro no
+ * login". Quem foi cadastrado por terceiro e tentava entrar levava um erro
+ * de servidor sem caminho de saída.
+ */
+export class ContaSemSenhaError extends Error {
+  readonly codigo = 'CONTA_SEM_SENHA'
+  constructor() {
+    super('Esta conta ainda não tem senha. Use "esqueci minha senha" para definir a sua.')
+    this.name = 'ContaSemSenhaError'
+  }
+}
+
+/*
+ * Hash descartável para igualar o tempo do login quando o e-mail não existe
+ * ou a conta está inativa: sem ele, a resposta rápida denunciava que aquele
+ * e-mail não tem conta (enumeração por timing).
+ */
+const HASH_DESCARTAVEL = '$2a$10$ZTmhHUUmrqDlyx6a5HdkaOWKMU818QCanpbC8zEso2H3Mh9n6HVha'
+
+/*
+ * Desafio de 2FA: prova assinada de que a senha já foi conferida.
+ *
+ * Antes, POST /auth/2fa/login aceitava só { userId, code } — quem soubesse o
+ * id de alguém e um código válido (backup vazado, TOTP observado) entrava
+ * sem nunca ter apresentado a senha: o segundo fator virava o único. Agora
+ * o login com senha emite este JWT curto (5 min, propósito próprio) e a
+ * conclusão exige ele, com o sub amarrado ao usuário.
+ */
+const DESAFIO_2FA_TTL = '5m'
+
+export async function emitirDesafio2FA(usuarioId: string): Promise<string> {
+  const secret = new TextEncoder().encode(getJWTSecret())
+  return new SignJWT({ proposito: 'desafio-2fa' })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setSubject(usuarioId)
+    .setExpirationTime(DESAFIO_2FA_TTL)
+    .setIssuedAt()
+    .sign(secret)
+}
+
+export async function verificarDesafio2FA(desafio: string): Promise<string> {
+  const secret = new TextEncoder().encode(getJWTSecret())
+  try {
+    const { payload } = await jwtVerify(desafio, secret)
+    if (payload['proposito'] !== 'desafio-2fa' || !payload.sub) {
+      throw new Error('propósito inválido')
+    }
+    return payload.sub
+  } catch {
+    throw new Error('Desafio de 2FA inválido ou expirado. Faça login novamente.')
+  }
+}
+
+/**
+ * Busca por e-mail tolerando conta antiga gravada com maiúsculas: primeiro a
+ * forma canônica (índice único), depois insensitive. Sem o fallback, quem se
+ * cadastrou como Maria@Exemplo.com nunca mais entrava digitando minúsculas.
+ */
+export async function buscarUsuarioPorEmail<T extends Record<string, boolean>>(
+  email: string,
+  select: T,
+) {
+  const canonico = normalizarEmail(email)
+  const exato = await prisma.usuario.findUnique({ where: { email: canonico }, select })
+  if (exato) return exato
+  return prisma.usuario.findFirst({
+    where: { email: { equals: canonico, mode: 'insensitive' } },
+    select,
+  })
 }
 
 export class UsuarioService {
@@ -221,8 +306,11 @@ export class UsuarioService {
   }
 
   async createUsuario(userData: any) {
-    const existingUser = await prisma.usuario.findUnique({
-      where: { email: userData.email },
+    const email = normalizarEmail(userData.email)
+    // Insensitive: sem isto, Maria@x e maria@x viravam duas contas.
+    const existingUser = await prisma.usuario.findFirst({
+      where: { email: { equals: email, mode: 'insensitive' } },
+      select: { id: true },
     })
     if (existingUser) {
       throw new EmailEmUsoError()
@@ -238,9 +326,11 @@ export class UsuarioService {
      * `ativo`, `tipo` privilegiado, `emailVerificado`. A lista explícita é a
      * fronteira entre o que o formulário manda e o que o banco aceita.
      */
-    const usuario = await prisma.usuario.create({
+    let usuario
+    try {
+      usuario = await prisma.usuario.create({
       data: {
-        email: userData.email,
+        email,
         senha: senhaHash,
         nome: userData.nome,
         telefone: userData.telefone,
@@ -256,7 +346,13 @@ export class UsuarioService {
         ativo: true,
         criadoEm: true,
       },
-    })
+      })
+    } catch (erro: any) {
+      // Corrida entre a checagem acima e o insert: o índice único decide, e
+      // quem perde recebe o mesmo EMAIL_EM_USO — não um 500.
+      if (erro?.code === 'P2002') throw new EmailEmUsoError()
+      throw erro
+    }
     return usuario
   }
 
@@ -282,9 +378,8 @@ export class UsuarioService {
    * mesmo balde que já segurava a criação.
    */
   async resolverCliente(dados: { email: string; nome: string; telefone?: string }) {
-    const existente = await prisma.usuario.findUnique({
-      where: { email: dados.email },
-      select: { id: true, nome: true, email: true, ativo: true, excluidoEm: true },
+    const existente = await buscarUsuarioPorEmail(dados.email, {
+      id: true, nome: true, email: true, ativo: true, excluidoEm: true,
     })
 
     if (existente) {
@@ -321,10 +416,16 @@ export class UsuarioService {
     if (!existingUser) {
       throw new Error('Usuário não encontrado')
     }
-    if (updateData.email && updateData.email !== existingUser.email) {
-      const emailExists = await prisma.usuario.findUnique({ where: { email: updateData.email } })
+    if (updateData.email) {
+      updateData = { ...updateData, email: normalizarEmail(updateData.email) }
+    }
+    if (updateData.email && updateData.email !== normalizarEmail(existingUser.email)) {
+      const emailExists = await prisma.usuario.findFirst({
+        where: { email: { equals: updateData.email, mode: 'insensitive' }, NOT: { id } },
+        select: { id: true },
+      })
       if (emailExists) {
-        throw new Error('Email já está em uso')
+        throw new EmailEmUsoError()
       }
     }
     // Whitelist-only — never allow tipo, ativo, twoFactor*, id via this endpoint
@@ -395,40 +496,39 @@ export class UsuarioService {
   }
 
   async login(loginData: any) {
-    const usuario = await prisma.usuario.findUnique({
-      where: { email: loginData.email },
-      select: {
-        id: true,
-        email: true,
-        senha: true,
-        nome: true,
-        tipo: true,
-        avatar: true,
-        ativo: true,
-        twoFactorEnabled: true,
-        emailVerificado: true,
-      },
+    const usuario = await buscarUsuarioPorEmail(loginData.email, {
+      id: true,
+      email: true,
+      senha: true,
+      nome: true,
+      tipo: true,
+      avatar: true,
+      ativo: true,
+      twoFactorEnabled: true,
+      emailVerificado: true,
     })
 
     if (!usuario || !usuario.ativo) {
-      throw new Error('Email ou senha inválidos ou usuário inativo')
+      // Mesmo custo de bcrypt do caminho com conta: timing não enumera e-mail.
+      await bcrypt.compare(loginData.senha, HASH_DESCARTAVEL)
+      throw new CredenciaisInvalidasError()
     }
 
     if (!usuario.senha) {
-      throw new Error(
-        'Esta conta foi criada com login social. Use o método de login original.',
-      )
+      throw new ContaSemSenhaError()
     }
 
     const senhaValida = await bcrypt.compare(loginData.senha, usuario.senha)
     if (!senhaValida) {
-      throw new Error('Email ou senha inválidos')
+      throw new CredenciaisInvalidasError()
     }
 
     if (usuario.twoFactorEnabled) {
       return {
         requires2FA: true,
         userId: usuario.id,
+        // Prova de que a senha passou; sem ele /auth/2fa/login recusa.
+        desafio2FA: await emitirDesafio2FA(usuario.id),
         message: 'Verificação de 2FA necessária',
       }
     }
@@ -436,7 +536,13 @@ export class UsuarioService {
     const { token, expiresAt, refreshToken, refreshExpiresAt } = await this.signToken(usuario)
 
     await prisma.sessao.create({
-      data: { token, expiresAt, usuarioId: usuario.id, refreshToken, refreshExpiresAt },
+      data: {
+        tokenHash: hashTokenDeSessao(token),
+        expiresAt,
+        usuarioId: usuario.id,
+        refreshTokenHash: hashTokenDeSessao(refreshToken),
+        refreshExpiresAt,
+      },
     })
 
     // Os prazos saem daqui para que o cookie de sessão expire junto com o
@@ -460,7 +566,7 @@ export class UsuarioService {
   async refresh(refreshToken: string) {
     const sessao = await prisma.sessao.findFirst({
       where: {
-        refreshToken,
+        refreshTokenHash: hashTokenDeSessao(refreshToken),
         ativo: true,
         refreshExpiresAt: { gt: new Date() },
       },
@@ -491,12 +597,29 @@ export class UsuarioService {
      * Assinar o token antes de abrir a transação é de propósito: é trabalho de
      * CPU e não tem por que segurar a conexão do banco.
      */
-    await prisma.$transaction([
-      prisma.sessao.update({ where: { id: sessao.id }, data: { ativo: false } }),
-      prisma.sessao.create({
-        data: { token, expiresAt, usuarioId: sessao.usuarioId, refreshToken: newRefresh, refreshExpiresAt },
-      }),
-    ])
+    /*
+     * Compare-and-set na desativação: duas renovações simultâneas com o mesmo
+     * refresh (duas abas) liam a mesma sessão ativa e as duas criavam sessão
+     * nova — o token rotacionado continuava rendendo. Agora só quem desativa
+     * cria; quem perde recebe o mesmo "inválido" de token já rotacionado, e
+     * o controller não apaga cookie nenhum nesse caso.
+     */
+    await prisma.$transaction(async (tx) => {
+      const { count } = await tx.sessao.updateMany({
+        where: { id: sessao.id, ativo: true },
+        data: { ativo: false },
+      })
+      if (count === 0) throw new RefreshTokenInvalidoError()
+      await tx.sessao.create({
+        data: {
+          tokenHash: hashTokenDeSessao(token),
+          expiresAt,
+          usuarioId: sessao.usuarioId,
+          refreshTokenHash: hashTokenDeSessao(newRefresh),
+          refreshExpiresAt,
+        },
+      })
+    })
 
     return {
       token,
@@ -514,8 +637,22 @@ export class UsuarioService {
     }
   }
 
-  async logout(token: string) {
-    await prisma.sessao.updateMany({ where: { token }, data: { ativo: false } })
+  async logout(token: string, refreshToken?: string | null) {
+    /*
+     * Revoga pelos dois tokens. Só pelo de acesso, o logout de quem já tinha
+     * o cookie de acesso vencido (o navegador nem o envia) deixava a sessão
+     * viva no servidor — o refresh continuava renovando depois do "sair".
+     */
+    const hashes = [hashTokenDeSessao(token)]
+    await prisma.sessao.updateMany({
+      where: {
+        OR: [
+          { tokenHash: { in: hashes } },
+          ...(refreshToken ? [{ refreshTokenHash: hashTokenDeSessao(refreshToken) }] : []),
+        ],
+      },
+      data: { ativo: false },
+    })
   }
 
   async completeTwoFactorLogin(userId: string) {
@@ -539,7 +676,13 @@ export class UsuarioService {
     const { token, expiresAt, refreshToken, refreshExpiresAt } = await this.signToken(usuario)
 
     await prisma.sessao.create({
-      data: { token, expiresAt, usuarioId: usuario.id, refreshToken, refreshExpiresAt },
+      data: {
+        tokenHash: hashTokenDeSessao(token),
+        expiresAt,
+        usuarioId: usuario.id,
+        refreshTokenHash: hashTokenDeSessao(refreshToken),
+        refreshExpiresAt,
+      },
     })
 
     return {

@@ -118,6 +118,36 @@ describe('getPreviewByToken', () => {
     )
   })
 
+  it('não vaza ids internos nem chave crua nos feedbacks do preview', async () => {
+    prepararLinkValido()
+    db.feedback.findMany.mockResolvedValue([
+      {
+        id: 'cfeedback0000000000000001',
+        conteudo: 'oi',
+        tipo: 'TEXTO',
+        versaoNumero: 1,
+        arquivo: 'feedbacks/audio.ogg',
+        posicaoX: null,
+        posicaoY: null,
+        transcricao: null,
+        parentId: null,
+        resolvidoEm: null,
+        criadoEm: AGORA,
+        autorId: 'cautor0000000000000000001',
+        arteId: 'carte0000000000000000001',
+        audioGerado: 'feedbacks/gerado.ogg',
+        autor: { nome: 'Ana' },
+      },
+    ])
+    const preview = await service.getPreviewByToken('tok')
+    const fb = preview.feedbacks[0] as any
+    expect(fb.autorId).toBeUndefined()
+    expect(fb.arteId).toBeUndefined()
+    expect(fb.arquivo).toBeUndefined()
+    expect(fb.audioGerado).toBeUndefined()
+    expect((preview.arte as any).autorId).toBeUndefined()
+  })
+
   it('mantém arquivo_url, que a tela de feedbacks ainda consome', async () => {
     prepararLinkValido()
     const preview = await service.getPreviewByToken('tok')
@@ -132,8 +162,9 @@ describe('getPreviewByToken', () => {
   it('não confunde a chave do bucket com a URL de exibição', async () => {
     prepararLinkValido()
     const preview = await service.getPreviewByToken('tok')
-    expect(preview.arte.arquivo).toBe('artes/carte0000000000000000001/teste.png')
-    expect(preview.arte.previewUrl).not.toBe(preview.arte.arquivo)
+    // A chave crua do bucket não sai mais na rota pública do link.
+    expect((preview.arte as any).arquivo).toBeUndefined()
+    expect(preview.arte.previewUrl).toContain('assinado')
   })
 
   /*

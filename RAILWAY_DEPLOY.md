@@ -41,7 +41,20 @@ TRUST_PROXY_HOPS=1
 # cross-site e só manda o cookie com `none`). Com `none` a checagem de origem
 # do authMiddleware passa a ser a única defesa contra CSRF, e é por isso que
 # ALLOWED_ORIGINS acima precisa estar certo.
+#
+# Deploy atual: front em viu.sansadigital.com.br, API em
+# viu-backend-production.up.railway.app — cross-site. Sem COOKIE_SAMESITE o
+# servidor deriva `none` em produção (o default antigo, `lax`, fazia o
+# navegador descartar o cookie e o login cair em silêncio). Configure mesmo
+# assim, explícito, e declare a URL pública da API para a validação de
+# subida conseguir detectar cross-site com lax:
 COOKIE_SAMESITE=none
+API_PUBLIC_URL=https://viu-backend-production.up.railway.app
+#
+# Mesmo com `none`+Secure, alguns navegadores bloqueiam/particionam cookie
+# de terceiro. A configuração robusta é publicar a API num subdomínio do
+# mesmo site (ex.: api.viu.sansadigital.com.br apontando para o Railway) e
+# voltar para COOKIE_SAMESITE=lax.
 
 # Cloudflare R2
 R2_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com

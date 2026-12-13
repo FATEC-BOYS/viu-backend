@@ -24,22 +24,32 @@ beforeEach(() => vi.clearAllMocks())
 
 describe('PagamentoService.handleWebhookPagamento', () => {
   it('atualiza pagamento para APROVADO e cria ledger CREDITO para fatura', async () => {
-    vi.mocked(mpPayment.get).mockResolvedValue({ id: 999, status: 'approved' } as any)
+    vi.mocked(mpPayment.get).mockResolvedValue({ id: 999, status: 'approved', transaction_amount: 100, currency_id: 'BRL' } as any)
     vi.mocked(prisma.pagamento.findUnique).mockResolvedValue({
-      id: 'pag1', mpPaymentId: '999', status: 'PENDENTE', faturaId: 'fat1',
+      id: 'pag1', mpPaymentId: '999', status: 'PENDENTE', faturaId: 'fat1', valor: 10000,
     } as any)
     vi.mocked(prisma.pagamento.update).mockResolvedValue({} as any)
     vi.mocked(prisma.fatura.findUnique).mockResolvedValue({
       status: 'PENDENTE', valorLiquidoDesigner: 8000, designerId: 'd1',
     } as any)
-    vi.mocked(prisma.$transaction).mockResolvedValue([{}, {}] as any)
+    vi.mocked(prisma.pagamento.updateMany).mockResolvedValue({ count: 1 } as any)
+    vi.mocked(prisma.fatura.updateMany).mockResolvedValue({ count: 1 } as any)
 
     await service.handleWebhookPagamento('999')
 
-    expect(prisma.pagamento.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ status: 'APROVADO' }) }),
+    // CAS: a escrita carrega o status lido no where.
+    expect(prisma.pagamento.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'pag1', status: 'PENDENTE' },
+        data: expect.objectContaining({ status: 'APROVADO' }),
+      }),
     )
-    expect(prisma.$transaction).toHaveBeenCalled()
+    expect(prisma.ledgerEntry.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { referencia: 'fatura:fat1' },
+        create: expect.objectContaining({ tipo: 'CREDITO', valor: 8000 }),
+      }),
+    )
   })
 
   it('ignora transição inválida e não atualiza pagamento', async () => {
@@ -93,8 +103,10 @@ describe('PagamentoService.handleWebhookPagamento', () => {
     expect(prisma.fatura.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: { status: 'ESTORNADA' } }),
     )
-    expect(prisma.ledgerEntry.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
+    expect(prisma.ledgerEntry.upsert).toHaveBeenCalledWith({
+      where: { referencia: 'estorno-fatura:fat2' },
+      update: {},
+      create: expect.objectContaining({
         tipo: 'DEBITO',
         valor: 5000,
         referencia: 'estorno-fatura:fat2',
@@ -122,7 +134,7 @@ describe('PagamentoService.handleWebhookPagamento', () => {
 
     await service.handleWebhookPagamento('994')
 
-    expect(prisma.ledgerEntry.create).not.toHaveBeenCalled()
+    expect(prisma.ledgerEntry.upsert).not.toHaveBeenCalled()
   })
 })
 
@@ -147,15 +159,34 @@ describe('PagamentoService.processarWebhookAsync', () => {
     )
   })
 
-  it('ignora silenciosamente notificação duplicada (P2002)', async () => {
+  it('ignora silenciosamente notificação já processada (P2002 + PROCESSADO)', async () => {
     const err = Object.assign(new Error('unique'), { code: 'P2002' })
     vi.mocked(prisma.webhookLog.create).mockRejectedValue(err)
+    vi.mocked(prisma.webhookLog.findUnique).mockResolvedValue({
+      externalId: 'req-dup', status: 'PROCESSADO', tentativas: 0, criadoEm: new Date(),
+    } as any)
 
     await expect(
       service.processarWebhookAsync('req-dup', 'payment', '222', {}),
-    ).resolves.toBeUndefined()
+    ).resolves.toBe('duplicado')
 
     expect(prisma.webhookLog.update).not.toHaveBeenCalled()
+  })
+
+  it('reprocessa evento em ERRO na retentativa (não perde o evento)', async () => {
+    const err = Object.assign(new Error('unique'), { code: 'P2002' })
+    vi.mocked(prisma.webhookLog.create).mockRejectedValue(err)
+    vi.mocked(prisma.webhookLog.findUnique).mockResolvedValue({
+      externalId: 'req-erro', status: 'ERRO', tentativas: 1, criadoEm: new Date(),
+    } as any)
+    vi.mocked(prisma.webhookLog.updateMany).mockResolvedValue({ count: 1 } as any)
+    vi.mocked(prisma.webhookLog.update).mockResolvedValue({} as any)
+    vi.mocked(mpPayment.get).mockResolvedValue(null as any)
+
+    await expect(
+      service.processarWebhookAsync('req-erro', 'payment', '222', {}),
+    ).resolves.toBe('processado')
+    expect(mpPayment.get).toHaveBeenCalled()
   })
 
   it('marca WebhookLog como ERRO quando processamento falha', async () => {
@@ -163,7 +194,10 @@ describe('PagamentoService.processarWebhookAsync', () => {
     vi.mocked(prisma.webhookLog.update).mockResolvedValue({} as any)
     vi.mocked(mpPayment.get).mockRejectedValue(new Error('MP offline'))
 
-    await service.processarWebhookAsync('req-err', 'payment', '333', {})
+    // O erro propaga: o controller responde 500 e o MP retenta.
+    await expect(
+      service.processarWebhookAsync('req-err', 'payment', '333', {}),
+    ).rejects.toThrow('MP offline')
 
     expect(prisma.webhookLog.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ status: 'ERRO', erro: 'MP offline' }) }),

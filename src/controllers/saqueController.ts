@@ -90,8 +90,12 @@ export async function solicitarSaqueHandler(
 ): Promise<void> {
   try {
     const usuario = (request as any).usuario
-    const { chavePixId, valor } = request.body as { chavePixId: string; valor: number }
-    const saque = await solicitarSaque(usuario.id, chavePixId, valor)
+    const { chavePixId, valor, chaveIdempotencia } = request.body as {
+      chavePixId: string
+      valor: number
+      chaveIdempotencia?: string
+    }
+    const saque = await solicitarSaque(usuario.id, chavePixId, valor, chaveIdempotencia)
     reply.status(201).send({ message: 'Saque solicitado com sucesso', data: saque, success: true })
   } catch (error: any) {
     if (

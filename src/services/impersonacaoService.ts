@@ -3,6 +3,7 @@ import { SignJWT } from 'jose'
 import prisma from '../database/client.js'
 import { getJWTSecret, env } from '../config/env.js'
 import { parseJwtExpiry } from '../utils/jwt.js'
+import { hashTokenDeSessao } from '../utils/tokenHash.js'
 
 /**
  * Entrar na conta de outra pessoa — SOMENTE LEITURA.
@@ -84,11 +85,11 @@ export async function entrarComo(
 
   await prisma.sessao.create({
     data: {
-      token,
+      tokenHash: hashTokenDeSessao(token),
       expiresAt,
       usuarioId: alvo.id,
       impersonadoPorId: admin.id,
-      refreshToken: randomBytes(32).toString('hex'),
+      refreshTokenHash: hashTokenDeSessao(randomBytes(32).toString('hex')),
       refreshExpiresAt: new Date(0),
     },
   })
@@ -112,7 +113,7 @@ export async function entrarComo(
  */
 export async function sairDaImpersonacao(token: string): Promise<SessaoEmitida> {
   const sessao = await prisma.sessao.findFirst({
-    where: { token, ativo: true },
+    where: { tokenHash: hashTokenDeSessao(token), ativo: true },
     select: { id: true, impersonadoPorId: true },
   })
   if (!sessao?.impersonadoPorId) throw new Error('Esta sessão não é uma impersonação')
@@ -127,7 +128,7 @@ export async function sairDaImpersonacao(token: string): Promise<SessaoEmitida> 
   await prisma.$transaction([
     prisma.sessao.update({ where: { id: sessao.id }, data: { ativo: false } }),
     prisma.sessao.create({
-      data: { token: novoToken, expiresAt, usuarioId: admin.id, refreshToken, refreshExpiresAt },
+      data: { tokenHash: hashTokenDeSessao(novoToken), expiresAt, usuarioId: admin.id, refreshTokenHash: hashTokenDeSessao(refreshToken), refreshExpiresAt },
     }),
   ])
 

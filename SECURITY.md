@@ -138,17 +138,22 @@ notar três detalhes que os testes fixam:
 - autenticação por `Bearer` **não** exige `Origin`: não é vetor de CSRF, e
   clientes fora do navegador (scripts, integrações, testes) seguem funcionando.
 
-**Camada 3 — CORS.** Whitelist a partir de `ALLOWED_ORIGINS`, e requisição sem
-`Origin` é rejeitada (inclusive em desenvolvimento).
+**Camada 3 — CORS.** Whitelist a partir de `ALLOWED_ORIGINS`. Requisição sem
+`Origin` **não** é rejeitada: quem não manda Origin não é navegador — é
+webhook do Mercado Pago, health check, curl. Rejeitar ali derrubava os três
+com 500 (confirmado em produção em 2026-12-13) sem proteger nada, porque a
+escrita por cookie continua exigindo Origin conhecido na camada 2. Origem de
+navegador fora da lista recebe resposta sem `Access-Control-Allow-Origin`
+(o navegador bloqueia a leitura), não um 500.
 
-```typescript
-// src/index.ts — sem exceção para dev
-origin: (origin, callback) => {
-  if (!origin) { callback(new Error('Origin header ausente'), false); return }
-  if (allowedOrigins.includes(origin)) { callback(null, true); return }
-  callback(new Error('Origem não autorizada pelo CORS'), false)
-}
-```
+Se `COOKIE_SAMESITE` não estiver configurado, em produção com origem https o
+efetivo derivado é `none` — o antigo default `lax` descartava o cookie em
+silêncio no deploy cross-site (front em `viu.sansadigital.com.br`, API em
+`*.up.railway.app`) e o login caía sem erro visível. Com `API_PUBLIC_URL`
+configurada, `lax`/`strict` explícito em cenário cross-site recusa subir.
+Mesmo com `none`, cookie de terceiro pode ser bloqueado/particionado por
+alguns navegadores: a configuração robusta é a API num subdomínio do mesmo
+site (ex.: `api.viu.sansadigital.com.br`), onde `lax` volta a valer.
 
 **Por que `ALLOWED_ORIGINS` é validado na subida.** Com `SameSite=none` essa
 lista deixa de ser conveniência de CORS e passa a ser o que impede uma escrita

@@ -55,7 +55,7 @@ export class TwoFactorService {
     if (!usuario.twoFactorSecret) throw new Error('Configure o 2FA primeiro via /2fa/setup')
 
     // Secret comes from server-side storage, NOT from the client
-    const isValid = totpVerify({ token: code, secret: usuario.twoFactorSecret })
+    const isValid = totpVerify({ token: code.trim().replace(/\s+/g, ''), secret: usuario.twoFactorSecret })
     if (!isValid) throw new Error('Código 2FA inválido. Verifique e tente novamente.')
 
     await prisma.usuario.update({
@@ -96,7 +96,9 @@ export class TwoFactorService {
   async verifyTwoFactorCode(
     userId: string,
     code: string,
+    opcoes: { consumirBackup?: boolean } = {},
   ): Promise<{ valid: boolean; usedBackupCode: boolean }> {
+    const consumirBackup = opcoes.consumirBackup ?? true
     const usuario = await prisma.usuario.findUnique({
       where: { id: userId },
       select: {
@@ -110,25 +112,43 @@ export class TwoFactorService {
       throw new Error('2FA não está configurado para este usuário')
     }
 
+    // Espaço do copiar-e-colar e caixa do código de backup não são erro da
+    // pessoa: "abcd-1234" é o mesmo código que "ABCD-1234".
+    const codigo = code.trim().replace(/\s+/g, '')
+
     // Verify as TOTP first
-    const isTotpValid = await Promise.resolve(totpVerify({ token: code, secret: usuario.twoFactorSecret }))
+    const isTotpValid = await Promise.resolve(
+      totpVerify({ token: codigo, secret: usuario.twoFactorSecret }),
+    )
     if (isTotpValid) {
       return { valid: true, usedBackupCode: false }
     }
 
-    // Fall back to backup codes
+    const codigoBackup = codigo.toUpperCase()
     for (let i = 0; i < usuario.twoFactorBackupCodes.length; i++) {
       const hashedCode = usuario.twoFactorBackupCodes[i]
       if (!hashedCode) continue
-      const isBackupValid = await bcrypt.compare(code, hashedCode)
-      if (isBackupValid) {
-        const updatedBackupCodes = usuario.twoFactorBackupCodes.filter((_: string, idx: number) => idx !== i)
-        await prisma.usuario.update({
-          where: { id: userId },
-          data: { twoFactorBackupCodes: updatedBackupCodes },
-        })
+      const isBackupValid = await bcrypt.compare(codigoBackup, hashedCode)
+      if (!isBackupValid) continue
+      if (!consumirBackup) {
+        // Só conferir, sem gastar: quem consome é a conclusão do login.
+        // Antes a rota pública de verify consumia o código e a conclusão
+        // seguinte recusava o mesmo código — backup code nunca entrava.
         return { valid: true, usedBackupCode: true }
       }
+      /*
+       * Consumo atômico: o updateMany só escreve se o hash ainda estiver na
+       * lista. Duas conclusões simultâneas com o mesmo código de backup —
+       * uma ganha, a outra recebe count 0 e é recusada.
+       */
+      const restantes = usuario.twoFactorBackupCodes.filter((c: string) => c !== hashedCode)
+      const { count } = await prisma.usuario.updateMany({
+        where: { id: userId, twoFactorBackupCodes: { has: hashedCode } },
+        data: { twoFactorBackupCodes: restantes },
+      })
+      return count > 0
+        ? { valid: true, usedBackupCode: true }
+        : { valid: false, usedBackupCode: false }
     }
 
     return { valid: false, usedBackupCode: false }

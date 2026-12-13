@@ -79,6 +79,44 @@ describe('COOKIE_SAMESITE=none em produção', () => {
   })
 })
 
+describe('COOKIE_SAMESITE ausente', () => {
+  it('em produção com origem https deriva none (cross-site não quebra o login)', async () => {
+    const { env } = await carregarEnv({
+      ALLOWED_ORIGINS: 'https://viu.sansadigital.com.br',
+    })
+    expect(env.COOKIE_SAMESITE).toBe('none')
+    expect(env.COOKIE_SAMESITE_CONFIGURADO).toBe(false)
+  })
+
+  it('explícito continua mandando', async () => {
+    const { env } = await carregarEnv({
+      COOKIE_SAMESITE: 'lax',
+      ALLOWED_ORIGINS: 'https://viu.sansadigital.com.br',
+    })
+    expect(env.COOKIE_SAMESITE).toBe('lax')
+    expect(env.COOKIE_SAMESITE_CONFIGURADO).toBe(true)
+  })
+
+  it('recusa lax explícito quando API_PUBLIC_URL mostra cross-site', async () => {
+    await expect(
+      carregarEnv({
+        COOKIE_SAMESITE: 'lax',
+        ALLOWED_ORIGINS: 'https://viu.sansadigital.com.br',
+        API_PUBLIC_URL: 'https://viu-backend-production.up.railway.app',
+      }),
+    ).rejects.toThrow(/Validação de variáveis de ambiente falhou/)
+  })
+
+  it('aceita lax quando a API é subdomínio do mesmo site', async () => {
+    const { env } = await carregarEnv({
+      COOKIE_SAMESITE: 'lax',
+      ALLOWED_ORIGINS: 'https://viu.sansadigital.com.br',
+      API_PUBLIC_URL: 'https://api.viu.sansadigital.com.br',
+    })
+    expect(env.COOKIE_SAMESITE).toBe('lax')
+  })
+})
+
 describe('fora de produção a validação não atrapalha', () => {
   it('localhost segue valendo em desenvolvimento', async () => {
     const { env } = await carregarEnv({

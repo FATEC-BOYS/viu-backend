@@ -366,9 +366,12 @@ model Notificacao {
 // 🔐 Sessões
 model Sessao {
   id               String    @id @default(dbgenerated("('c'::text || encode(gen_random_bytes(12), 'hex'::text))"))
-  token            String    @unique
+  /// SHA-256 do token de acesso — nunca o token cru. Ler esta tabela não
+  /// pode entregar credencial viva de ninguém (ver utils/tokenHash.ts).
+  tokenHash        String    @unique @map("token_hash")
   expiresAt        DateTime
-  refreshToken     String?   @unique
+  /// SHA-256 do refresh token, pelo mesmo motivo.
+  refreshTokenHash String?   @unique @map("refresh_token_hash")
   refreshExpiresAt DateTime?
   ativo            Boolean   @default(true)
 
@@ -388,8 +391,8 @@ model Sessao {
   criadoEm DateTime @default(now())
 
   @@index([usuarioId])
-  @@index([token])
-  @@index([refreshToken])
+  @@index([tokenHash])
+  @@index([refreshTokenHash])
   @@index([expiresAt])
   @@index([ativo])
   @@index([impersonadoPorId])
@@ -696,6 +699,10 @@ model Saque {
   valor      Int
   status     String  @default("SOLICITADO")
   mpPayoutId String? @unique
+  /// Chave que o cliente manda para o duplo clique/retry não criar dois
+  /// saques. Única quando presente; nula nos saques antigos e nos clientes
+  /// que ainda não mandam.
+  chaveIdempotencia String? @unique @map("chave_idempotencia")
 
   designerId String
   designer   Usuario  @relation("SaquesDesigner", fields: [designerId], references: [id])
@@ -941,8 +948,10 @@ model LedgerEntry {
   tipo       String
   valor      Int
   descricao  String
-  // "fatura:<id>" ou "saque:<id>" — rastreabilidade
-  referencia String?
+  // "fatura:<id>", "saque:<id>", "estorno-fatura:<id>" — rastreabilidade E
+  // idempotência: única, para o mesmo fato financeiro nunca lançar duas
+  // vezes, nem sob webhook duplicado/concorrente. Nulos seguem múltiplos.
+  referencia String? @unique
 
   designerId String
   designer   Usuario @relation("LedgerDesigner", fields: [designerId], references: [id])

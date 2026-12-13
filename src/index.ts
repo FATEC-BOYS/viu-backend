@@ -43,7 +43,7 @@ import { uploadRoutes } from './routes/upload.js'
 import { setupErrorHandler } from './middleware/errorHandlerMiddleware.js'
 import { auditLogMiddleware } from './middleware/auditLogMiddleware.js'
 import { auditLogService } from './services/auditLogService.js'
-import { env } from './config/env.js'
+import { env, origensPermitidas } from './config/env.js'
 import { MAX_UPLOAD_BYTES } from './config/uploadLimits.js'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -95,23 +95,35 @@ export async function buildServer() {
   // authenticate for ler o cookie de sessão.
   await app.register(import('@fastify/cookie'))
 
-  const allowedOrigins = env.ALLOWED_ORIGINS.split(',')
+  const allowedOrigins = origensPermitidas()
 
   await app.register(import('@fastify/cors'), {
     origin: (origin, callback) => {
-      // Always reject requests without Origin header — prevents CSRF from non-browser clients
+      /*
+       * Sem `Origin` não é navegador — é webhook do Mercado Pago, health
+       * check, curl. Rejeitar aqui (como era) derrubava os três com 500:
+       * confirmado em produção, `GET /` sem Origin respondia 500, e o
+       * webhook de pagamento nunca chegava ao handler. CORS é um contrato
+       * com navegadores; quem protege escrita autenticada por cookie é a
+       * guarda de Origin do authMiddleware, que continua exigindo origem
+       * conhecida — sem Origin, escrita por cookie segue recusada lá.
+       */
       if (!origin) {
-        callback(new Error('Origin header ausente'), false)
-        return
-      }
-      if (allowedOrigins.includes(origin)) {
         callback(null, true)
         return
       }
-      callback(new Error('Origem não autorizada pelo CORS'), false)
+      /*
+       * Origem de navegador fora da lista: `false`, sem erro. O plugin
+       * responde sem `Access-Control-Allow-Origin` e o navegador bloqueia a
+       * leitura — que é o fechamento que o CORS promete. Com erro, a
+       * resposta virava 500, indistinguível de falha do servidor.
+       */
+      callback(null, allowedOrigins.includes(origin))
     },
     credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    // PATCH faltava: /equipes/:id/membros/:usuarioId é PATCH e o preflight
+    // do navegador recusava a chamada antes de ela existir.
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
   })
 

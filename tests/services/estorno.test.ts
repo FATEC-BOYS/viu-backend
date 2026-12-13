@@ -45,7 +45,7 @@ function faturaPaga(extra: Record<string, unknown> = {}) {
 function transacaoQueAplica(count: number) {
   db.fatura.updateMany.mockResolvedValue({ count })
   db.pagamento.updateMany.mockResolvedValue({ count: 1 })
-  db.ledgerEntry.create.mockResolvedValue({})
+  db.ledgerEntry.upsert.mockResolvedValue({})
 }
 
 beforeEach(() => {
@@ -98,14 +98,15 @@ describe('estornar uma fatura', () => {
 
     await estornarFatura(FATURA, 'motivo')
 
-    expect(db.ledgerEntry.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
+    expect(db.ledgerEntry.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { referencia: `estorno-fatura:${FATURA}` },
+      create: expect.objectContaining({
         tipo: 'DEBITO',
         valor: 90_000,
         referencia: `estorno-fatura:${FATURA}`,
         designerId: 'd1',
       }),
-    })
+    }))
   })
 
   it('se o Mercado Pago recusar, nada é escrito', async () => {
@@ -116,7 +117,7 @@ describe('estornar uma fatura', () => {
 
     await expect(estornarFatura(FATURA, 'motivo')).rejects.toThrow('recusou o estorno')
     expect(db.fatura.updateMany).not.toHaveBeenCalled()
-    expect(db.ledgerEntry.create).not.toHaveBeenCalled()
+    expect(db.ledgerEntry.upsert).not.toHaveBeenCalled()
   })
 
   it('a recusa carrega o motivo do gateway, não um erro genérico', async () => {
@@ -174,7 +175,7 @@ describe('a escrita do estorno é idempotente', () => {
     const aplicou = await aplicarEstornoNosLivros(FATURA, 'Estorno de fatura')
 
     expect(aplicou).toBe(false)
-    expect(db.ledgerEntry.create).not.toHaveBeenCalled()
+    expect(db.ledgerEntry.upsert).not.toHaveBeenCalled()
   })
 
   it('o compare-and-set filtra pelo status, não só pelo id', async () => {

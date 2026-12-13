@@ -318,6 +318,8 @@ export class FaturaService {
     const payment = await mpPayment.create({
       body: {
         transaction_amount: fatura.valor / 100,
+        // Amarra a cobrança à fatura no gateway; o webhook confere.
+        external_reference: faturaId,
         description: fatura.descricao ?? `Projeto: ${fatura.projeto.nome}`,
         payment_method_id: 'pix',
         payer: {

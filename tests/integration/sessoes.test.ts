@@ -20,6 +20,7 @@ vi.mock('../../src/database/client.js', async () => {
 import prisma from '../../src/database/client.js'
 import { buildServer } from '../../src/index.js'
 import { makeToken, DESIGNER, DESIGNER_B, ORIGIN } from '../helpers/token.js'
+import { hashTokenDeSessao } from '../../src/utils/tokenHash.js'
 
 const db = prisma as any
 
@@ -47,8 +48,8 @@ beforeEach(() => {
 describe('GET /sessoes', () => {
   it('marca a sessão do cookie como atual', async () => {
     db.sessao.findMany.mockResolvedValue([
-      { ...SESSAO_ATUAL, ativo: true, token, criadoEm: new Date(), expiresAt: new Date() },
-      { ...SESSAO_OUTRA, ativo: true, token: 'outro-token', criadoEm: new Date(), expiresAt: new Date() },
+      { ...SESSAO_ATUAL, ativo: true, tokenHash: hashTokenDeSessao(token), criadoEm: new Date(), expiresAt: new Date() },
+      { ...SESSAO_OUTRA, ativo: true, tokenHash: hashTokenDeSessao('outro-token'), criadoEm: new Date(), expiresAt: new Date() },
     ])
 
     const res = await app.inject({
@@ -63,7 +64,7 @@ describe('GET /sessoes', () => {
     expect(data.find((s: any) => s.id === SESSAO_ATUAL.id).isCurrent).toBe(true)
     expect(data.find((s: any) => s.id === SESSAO_OUTRA.id).isCurrent).toBe(false)
     // O token nunca sai na resposta, nem para o dono da sessão.
-    expect(data.every((s: any) => s.token === undefined)).toBe(true)
+    expect(data.every((s: any) => s.token === undefined && s.tokenHash === undefined)).toBe(true)
   })
 
   it('sem token → 401', async () => {
@@ -74,7 +75,7 @@ describe('GET /sessoes', () => {
 
 describe('DELETE /sessoes/:id', () => {
   it('recusa revogar a própria sessão pelo cookie → 400', async () => {
-    db.sessao.findUnique.mockResolvedValue({ ...SESSAO_ATUAL, usuarioId: DESIGNER.id, token })
+    db.sessao.findUnique.mockResolvedValue({ ...SESSAO_ATUAL, usuarioId: DESIGNER.id, tokenHash: hashTokenDeSessao(token) })
 
     const res = await app.inject({
       method: 'DELETE',
@@ -91,7 +92,7 @@ describe('DELETE /sessoes/:id', () => {
     db.sessao.findUnique.mockResolvedValue({
       ...SESSAO_OUTRA,
       usuarioId: DESIGNER.id,
-      token: 'token-de-outro-dispositivo',
+      tokenHash: hashTokenDeSessao('token-de-outro-dispositivo'),
     })
     db.sessao.update.mockResolvedValue({ ...SESSAO_OUTRA, ativo: false })
 
@@ -110,7 +111,7 @@ describe('DELETE /sessoes/:id', () => {
     db.sessao.findUnique.mockResolvedValue({
       ...SESSAO_OUTRA,
       usuarioId: DESIGNER_B.id,
-      token: 'token-da-vitima',
+      tokenHash: hashTokenDeSessao('token-da-vitima'),
     })
 
     const res = await app.inject({
@@ -140,7 +141,7 @@ describe('POST /sessoes/revoke-others', () => {
     expect(res.statusCode).toBe(200)
     expect(res.json().data.count).toBe(2)
     expect(db.sessao.updateMany).toHaveBeenCalledWith({
-      where: { usuarioId: DESIGNER.id, ativo: true, NOT: { token } },
+      where: { usuarioId: DESIGNER.id, ativo: true, NOT: { tokenHash: hashTokenDeSessao(token) } },
       data: { ativo: false },
     })
   })
@@ -156,7 +157,7 @@ describe('POST /sessoes/revoke-others', () => {
 
     expect(res.statusCode).toBe(200)
     expect(db.sessao.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ NOT: { token } }) }),
+      expect.objectContaining({ where: expect.objectContaining({ NOT: { tokenHash: hashTokenDeSessao(token) } }) }),
     )
   })
 })

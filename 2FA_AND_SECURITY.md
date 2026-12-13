@@ -104,7 +104,7 @@ Verifica se 2FA está habilitado
    ```
    POST /auth/login { email, senha }
    → Se 2FA desabilitado: retorna token
-   → Se 2FA habilitado: retorna { requires2FA: true, userId }
+   → Se 2FA habilitado: retorna { requires2FA: true, userId, desafio2FA } — o desafio assinado (5 min) prova que a senha passou e é exigido em POST /auth/2fa/login
    ```
 
 2. **Verificação 2FA:**
@@ -119,7 +119,7 @@ Verifica se 2FA está habilitado
 Novos campos no modelo `Usuario`:
 ```prisma
 twoFactorEnabled Boolean @default(false)
-twoFactorSecret  String? // Secret hasheado
+twoFactorSecret  String? // Secret TOTP em texto puro (ver limitação abaixo)
 twoFactorBackupCodes String[] // Códigos hasheados
 ```
 
