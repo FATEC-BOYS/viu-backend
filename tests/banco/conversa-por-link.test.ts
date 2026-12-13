@@ -166,7 +166,7 @@ describe('o limite do token', () => {
         { conteudo: 'invadindo a conversa', tipo: 'TEXTO', arteId: ARTE, autorId: DE_FORA, parentId: alheio.id },
         { via: 'link' },
       ),
-    ).rejects.toThrow(/outra arte|não encontrado/i)
+    ).rejects.toThrow(/outra arte|não encontrado|não está nesta arte/i)
 
     const naOutra = await prisma.feedback.count({ where: { parentId: alheio.id } })
     expect(naOutra).toBe(0)
@@ -178,7 +178,7 @@ describe('o limite do token', () => {
         { conteudo: 'pai fantasma', tipo: 'TEXTO', arteId: ARTE, autorId: DE_FORA, parentId: 'cnao-existe-000000001' },
         { via: 'link' },
       ),
-    ).rejects.toThrow(/outra arte|não encontrado/i)
+    ).rejects.toThrow(/outra arte|não encontrado|não está nesta arte/i)
   })
 })
 
