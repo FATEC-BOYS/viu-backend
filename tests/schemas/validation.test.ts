@@ -10,6 +10,7 @@ import {
   CreateAprovacaoRequestSchema,
   PaginationSchema,
   IdParamSchema,
+  PrimeiraEntregaRequestSchema,
 } from '../../src/schemas/validation.js'
 
 describe('CreateUsuarioRequestSchema', () => {
@@ -244,5 +245,72 @@ describe('IdParamSchema', () => {
   it('deve rejeitar string vazia', () => {
     const result = IdParamSchema.safeParse({ id: '' })
     expect(result.success).toBe(false)
+  })
+})
+
+/*
+ * O `errors[]` de toda resposta 400 é copy da interface. Sem o errorMap em
+ * pt-BR, campo ausente e enum sem mensagem própria vazavam o inglês do Zod
+ * ("Required", "Invalid enum value...").
+ */
+describe('mensagens de validação em pt-BR', () => {
+  it('campo ausente não vaza "Required"', () => {
+    const result = CreateArteRequestSchema.safeParse({})
+    expect(result.success).toBe(false)
+    if (!result.success) {
+      const mensagens = result.error.issues.map((i) => i.message).join(' ')
+      expect(mensagens).not.toMatch(/Required|Invalid/)
+      expect(mensagens).toMatch(/obrigatório/)
+    }
+  })
+
+  it('enum inválido não lista os valores internos', () => {
+    const result = CreateArteRequestSchema.safeParse({
+      nome: 'Logo',
+      tipo: 'PLANILHA',
+      projetoId: 'clxxxxxxxxxxxxxxxxxxxxxxxxx',
+    })
+    expect(result.success).toBe(false)
+    if (!result.success) {
+      expect(result.error.issues.map((i) => i.message)).toContain(
+        'Escolha uma das opções disponíveis.',
+      )
+    }
+  })
+
+  it('mensagem própria do schema continua vencendo o errorMap', () => {
+    const result = CreateUsuarioRequestSchema.safeParse({
+      email: 'a@b.com',
+      senha: 'curta',
+      nome: 'Maria',
+      tipo: 'DESIGNER',
+    })
+    expect(result.success).toBe(false)
+    if (!result.success) {
+      expect(result.error.issues.map((i) => i.message)).toContain(
+        'Senha deve ter pelo menos 12 caracteres',
+      )
+    }
+  })
+})
+
+describe('PrimeiraEntregaRequestSchema', () => {
+  it('aceita o contrato e canoniza o e-mail do cliente', () => {
+    const result = PrimeiraEntregaRequestSchema.safeParse({
+      projeto: { nome: 'Logo' },
+      cliente: { nome: 'Maria Souza', email: ' Maria@Exemplo.com ' },
+    })
+    expect(result.success).toBe(true)
+    if (result.success) expect(result.data.cliente.email).toBe('maria@exemplo.com')
+  })
+
+  it('descricao ausente ou nula é aceita (campo vazio da interface)', () => {
+    for (const descricao of [undefined, null]) {
+      const result = PrimeiraEntregaRequestSchema.safeParse({
+        projeto: { nome: 'Logo', descricao },
+        cliente: { nome: 'Maria Souza', email: 'maria@exemplo.com' },
+      })
+      expect(result.success).toBe(true)
+    }
   })
 })

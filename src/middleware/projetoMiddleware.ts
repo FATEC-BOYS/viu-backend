@@ -11,6 +11,7 @@
 import { FastifyRequest, FastifyReply } from 'fastify'
 import {
   CreateProjetoRequestSchema,
+  PrimeiraEntregaRequestSchema,
   UpdateProjetoRequestSchema,
 } from '../schemas/validation.js'
 
@@ -29,7 +30,7 @@ export async function validateCreateProjeto(
     request.body = resultado
   } catch (error: any) {
     reply.status(400).send({
-      message: 'Dados inválidos',
+      message: 'Confira os dados enviados e tente de novo.',
       errors: error.errors,
       success: false,
     })
@@ -50,7 +51,28 @@ export async function validateUpdateProjeto(
     request.body = resultado
   } catch (error: any) {
     reply.status(400).send({
-      message: 'Dados inválidos',
+      message: 'Confira os dados enviados e tente de novo.',
+      errors: error.errors,
+      success: false,
+    })
+  }
+}
+/**
+ * Valida o corpo da primeira entrega (`{ projeto, cliente }`). Mesmo formato
+ * de erro das outras validações de projeto: 400 com `errors[]` do Zod, cujas
+ * mensagens já saem em pt-BR pelo errorMap de `schemas/validation`.
+ */
+export async function validatePrimeiraEntrega(
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<void> {
+  try {
+    const resultado = PrimeiraEntregaRequestSchema.parse(request.body)
+    // eslint-disable-next-line no-param-reassign
+    request.body = resultado
+  } catch (error: any) {
+    reply.status(400).send({
+      message: 'Confira os dados do projeto e do cliente e tente de novo.',
       errors: error.errors,
       success: false,
     })

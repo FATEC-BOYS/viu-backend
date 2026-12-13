@@ -165,7 +165,7 @@ export async function processarSaqueHandler(
     const { id } = request.params as { id: string }
     const { status } = request.body as { status: string }
     if (!status) {
-      reply.status(400).send({ message: 'status é obrigatório', success: false })
+      reply.status(400).send({ message: 'Escolha o novo status do saque.', success: false })
       return
     }
     const saque = await processarSaque(id, status)

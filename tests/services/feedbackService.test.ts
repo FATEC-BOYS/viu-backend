@@ -281,7 +281,7 @@ describe('FeedbackService - gerarAudioDoFeedback', () => {
       id: '1', conteudo: '', audioGerado: null,
     } as any)
     await expect(service.gerarAudioDoFeedback('1'))
-      .rejects.toThrow('não possui conteúdo textual')
+      .rejects.toThrow('não tem texto para ouvir')
   })
 
   it('deve gerar áudio TTS e retornar buffer', async () => {
@@ -355,7 +355,7 @@ describe('FeedbackService - getTranscricao', () => {
       id: '1', transcricao: null, arquivo: null,
     } as any)
     await expect(service.getTranscricao('1'))
-      .rejects.toThrow('não possui áudio para transcrever')
+      .rejects.toThrow('não tem áudio para transcrever')
   })
 
   /*

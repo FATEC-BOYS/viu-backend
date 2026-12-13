@@ -57,7 +57,7 @@ export async function revokeSessao(
     }
     const currentToken = tokenAtual(request)
     if (currentToken && sessao.tokenHash === hashTokenDeSessao(currentToken)) {
-      reply.status(400).send({ message: 'Não é possível revogar a sessão atual por este endpoint. Use POST /auth/logout.', success: false })
+      reply.status(400).send({ message: 'Esta é a sua sessão atual. Para sair dela, use a opção Sair.', success: false })
       return
     }
     await sessaoService.revokeSessao(id)
@@ -79,11 +79,11 @@ export async function revokeOtherSessoes(
     const usuario = (request as any).usuario
     const currentToken = tokenAtual(request)
     if (!currentToken) {
-      reply.status(401).send({ message: 'Token não encontrado', success: false })
+      reply.status(401).send({ message: 'Faça login de novo para gerenciar suas sessões.', success: false })
       return
     }
     const result = await sessaoService.revokeOtherSessoes(usuario.id, currentToken)
-    reply.send({ message: `${result.count} sessão(ões) revogada(s)`, data: { count: result.count }, success: true })
+    reply.send({ message: result.count === 1 ? '1 sessão encerrada.' : `${result.count} sessões encerradas.`, data: { count: result.count }, success: true })
   } catch (erro) {
     request.log.error({ err: erro }, 'Erro ao revogar sessões')
     reply.status(500).send({ message: 'Erro ao revogar sessões', success: false })

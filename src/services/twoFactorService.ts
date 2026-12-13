@@ -17,7 +17,7 @@ export class TwoFactorService {
 
     if (!usuario) throw new Error('Usuário não encontrado')
     if (usuario.twoFactorEnabled) {
-      throw new Error('2FA já está habilitado. Desabilite primeiro para reconfigurar.')
+      throw new Error('A verificação em duas etapas já está ativa. Desligue-a antes de configurar de novo.')
     }
 
     const secret = authenticator.generateSecret()
@@ -51,19 +51,19 @@ export class TwoFactorService {
     })
 
     if (!usuario) throw new Error('Usuário não encontrado')
-    if (usuario.twoFactorEnabled) throw new Error('2FA já está habilitado')
-    if (!usuario.twoFactorSecret) throw new Error('Configure o 2FA primeiro via /2fa/setup')
+    if (usuario.twoFactorEnabled) throw new Error('A verificação em duas etapas já está ativa.')
+    if (!usuario.twoFactorSecret) throw new Error('Ative a verificação em duas etapas primeiro, nas configurações de segurança.')
 
     // Secret comes from server-side storage, NOT from the client
     const isValid = totpVerify({ token: code.trim().replace(/\s+/g, ''), secret: usuario.twoFactorSecret })
-    if (!isValid) throw new Error('Código 2FA inválido. Verifique e tente novamente.')
+    if (!isValid) throw new Error('Código incorreto. Confira o código do aplicativo autenticador e tente de novo.')
 
     await prisma.usuario.update({
       where: { id: userId },
       data: { twoFactorEnabled: true },
     })
 
-    return { success: true, message: '2FA habilitado com sucesso' }
+    return { success: true, message: 'Verificação em duas etapas ativada.' }
   }
 
   async disableTwoFactor(userId: string, password: string) {
@@ -73,7 +73,7 @@ export class TwoFactorService {
     })
 
     if (!usuario) throw new Error('Usuário não encontrado')
-    if (!usuario.twoFactorEnabled) throw new Error('2FA não está habilitado')
+    if (!usuario.twoFactorEnabled) throw new Error('A verificação em duas etapas não está ativa nesta conta.')
     if (!usuario.senha) {
       throw new Error('Usuário não possui senha configurada.')
     }
@@ -90,7 +90,7 @@ export class TwoFactorService {
       },
     })
 
-    return { success: true, message: '2FA desabilitado com sucesso' }
+    return { success: true, message: 'Verificação em duas etapas desligada.' }
   }
 
   async verifyTwoFactorCode(
@@ -109,7 +109,7 @@ export class TwoFactorService {
     })
 
     if (!usuario || !usuario.twoFactorEnabled || !usuario.twoFactorSecret) {
-      throw new Error('2FA não está configurado para este usuário')
+      throw new Error('A verificação em duas etapas não está ativa nesta conta.')
     }
 
     // Espaço do copiar-e-colar e caixa do código de backup não são erro da
@@ -161,7 +161,7 @@ export class TwoFactorService {
     })
 
     if (!usuario) throw new Error('Usuário não encontrado')
-    if (!usuario.twoFactorEnabled) throw new Error('2FA não está habilitado')
+    if (!usuario.twoFactorEnabled) throw new Error('A verificação em duas etapas não está ativa nesta conta.')
     if (!usuario.senha) {
       throw new Error('Usuário não possui senha configurada.')
     }
@@ -180,7 +180,7 @@ export class TwoFactorService {
     return {
       success: true,
       backupCodes,
-      message: 'Códigos de backup regenerados. Salve-os em um local seguro!',
+      message: 'Novos códigos de reserva gerados. Salve-os em um local seguro — os antigos não valem mais.',
     }
   }
 

@@ -82,7 +82,7 @@ export async function createFeedback(request: FastifyRequest, reply: FastifyRepl
       reply.status(403).send({ message: error.message, success: false })
       return
     }
-    if (error.message.includes('não encontrad')) {
+    if (error.message.includes('não encontrad') || error.message.includes('não está nesta arte')) {
       reply.status(400).send({ message: error.message, success: false })
       return
     }
@@ -102,7 +102,7 @@ export async function createFeedbackComAudio(
   try {
     const usuario = (request as any).usuario
     if (!usuario?.id) {
-      reply.status(401).send({ message: 'Usuário não autenticado', success: false })
+      reply.status(401).send({ message: 'Faça login para continuar.', success: false })
       return
     }
 
@@ -115,7 +115,7 @@ export async function createFeedbackComAudio(
     const fields = audioData.fields as Record<string, any> | undefined
     const arteId = fields?.arteId?.value as string | undefined
     if (!arteId) {
-      reply.status(400).send({ message: 'arteId é obrigatório', success: false })
+      reply.status(400).send({ message: 'Abra a arte para comentar nela.', success: false })
       return
     }
 
@@ -156,7 +156,7 @@ export async function createFeedbackComAudio(
     })
   } catch (error: any) {
     if (error instanceof RascunhoAudioError) { reply.status(409).send({ message: error.message, success: false }); return }
-    if (error.message.includes('não encontrad')) {
+    if (error.message.includes('não encontrad') || error.message.includes('não está nesta arte')) {
       reply.status(400).send({ message: error.message, success: false })
       return
     }
@@ -177,12 +177,12 @@ export async function getFeedbackAudio(request: FastifyRequest, reply: FastifyRe
       reply.status(404).send({ message: error.message, success: false })
       return
     }
-    if (error.message.includes('não possui conteúdo')) {
+    if (error.message.includes('não tem texto para ouvir')) {
       reply.status(400).send({ message: error.message, success: false })
       return
     }
     if (error.message.includes('OPENAI_API_KEY')) {
-      reply.status(503).send({ message: 'Serviço de síntese não configurado', success: false })
+      reply.status(503).send({ message: 'Ouvir este comentário não está disponível agora. Tente de novo mais tarde.', success: false })
       return
     }
     erroInterno(request, reply, error, 'Erro ao gerar áudio do feedback')
@@ -202,7 +202,7 @@ export async function getFeedbackTranscricao(
       reply.status(404).send({ message: error.message, success: false })
       return
     }
-    if (error.message.includes('não possui áudio')) {
+    if (error.message.includes('não tem áudio para transcrever')) {
       reply.status(400).send({ message: error.message, success: false })
       return
     }
@@ -247,7 +247,7 @@ export async function resolverThread(request: FastifyRequest, reply: FastifyRepl
       usuario.id,
       usuario.tipo === 'ADMIN',
     )
-    reply.send({ message: 'Thread resolvida com sucesso', data: feedback, success: true })
+    reply.send({ message: 'Conversa resolvida.', data: feedback, success: true })
   } catch (error: any) {
     if (error.message.includes('Acesso negado')) {
       reply.status(403).send({ message: error.message, success: false })
@@ -261,7 +261,7 @@ export async function resolverThread(request: FastifyRequest, reply: FastifyRepl
       reply.status(409).send({ message: error.message, success: false })
       return
     }
-    erroInterno(request, reply, error, 'Erro ao resolver thread')
+    erroInterno(request, reply, error, 'Erro ao resolver a conversa')
   }
 }
 
@@ -274,7 +274,7 @@ export async function reabrirThread(request: FastifyRequest, reply: FastifyReply
       usuario.id,
       usuario.tipo === 'ADMIN',
     )
-    reply.send({ message: 'Thread reaberta com sucesso', data: feedback, success: true })
+    reply.send({ message: 'Conversa reaberta.', data: feedback, success: true })
   } catch (error: any) {
     if (error.message.includes('Acesso negado')) {
       reply.status(403).send({ message: error.message, success: false })
@@ -288,6 +288,6 @@ export async function reabrirThread(request: FastifyRequest, reply: FastifyReply
       reply.status(409).send({ message: error.message, success: false })
       return
     }
-    erroInterno(request, reply, error, 'Erro ao reabrir thread')
+    erroInterno(request, reply, error, 'Erro ao reabrir a conversa')
   }
 }

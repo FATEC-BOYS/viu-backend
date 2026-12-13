@@ -5,7 +5,7 @@ const PAPEIS_VALIDOS = ['LIDER', 'DESIGNER', 'REVISOR', 'CLIENTE'] as const
 export class EquipeService {
   async criarEquipe(donoPrincipalId: string, nome: string, slug: string) {
     const existing = await prisma.equipe.findUnique({ where: { slug } })
-    if (existing) throw new Error('Slug já está em uso')
+    if (existing) throw new Error('Esse endereço da equipe já está em uso. Escolha outro.')
 
     return prisma.$transaction(async (tx) => {
       const equipe = await tx.equipe.create({ data: { nome, slug, donoPrincipalId } })
@@ -64,7 +64,7 @@ export class EquipeService {
 
     if (data.slug && data.slug !== equipe.slug) {
       const conflict = await prisma.equipe.findUnique({ where: { slug: data.slug } })
-      if (conflict) throw new Error('Slug já está em uso')
+      if (conflict) throw new Error('Esse endereço da equipe já está em uso. Escolha outro.')
     }
 
     return prisma.equipe.update({ where: { id }, data })
@@ -83,7 +83,7 @@ export class EquipeService {
 
   async adicionarMembro(equipeId: string, novoUsuarioId: string, papel: string, solicitanteId: string, isAdmin = false) {
     if (!PAPEIS_VALIDOS.includes(papel as any)) {
-      throw new Error(`Papel inválido. Use: ${PAPEIS_VALIDOS.join(', ')}`)
+      throw new Error('Papel inválido. Escolha entre líder, designer, revisor ou cliente da equipe.')
     }
 
     const equipe = await prisma.equipe.findUnique({ where: { id: equipeId }, include: { membros: true } })
@@ -127,7 +127,7 @@ export class EquipeService {
 
   async atualizarPapel(equipeId: string, membroId: string, papel: string, solicitanteId: string, isAdmin = false) {
     if (!PAPEIS_VALIDOS.includes(papel as any)) {
-      throw new Error(`Papel inválido. Use: ${PAPEIS_VALIDOS.join(', ')}`)
+      throw new Error('Papel inválido. Escolha entre líder, designer, revisor ou cliente da equipe.')
     }
 
     const equipe = await prisma.equipe.findUnique({ where: { id: equipeId }, include: { membros: true } })

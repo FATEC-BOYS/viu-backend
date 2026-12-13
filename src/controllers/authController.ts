@@ -25,7 +25,7 @@ export async function forgotPassword(request: FastifyRequest, reply: FastifyRepl
     })
 
     reply.send({
-      message: 'Se o email estiver cadastrado, você receberá um link em breve.',
+      message: 'Se o e-mail estiver cadastrado, você receberá um link em breve.',
       success: true,
     })
   } catch (erro) {
@@ -33,7 +33,7 @@ export async function forgotPassword(request: FastifyRequest, reply: FastifyRepl
     // fica só no servidor.
     request.log.error({ err: erro }, 'Falha ao processar pedido de recuperação de senha')
     reply.send({
-      message: 'Se o email estiver cadastrado, você receberá um link em breve.',
+      message: 'Se o e-mail estiver cadastrado, você receberá um link em breve.',
       success: true,
     })
   }
@@ -62,7 +62,7 @@ export async function verifyEmailHandler(request: FastifyRequest, reply: Fastify
   try {
     const { token } = request.query as { token?: string }
     if (!token || token.length !== 64) {
-      reply.status(400).send({ message: 'Token inválido', success: false })
+      reply.status(400).send({ message: 'Este link de confirmação não vale mais. Peça um novo para continuar.', success: false })
       return
     }
     await verifyEmail(token)
@@ -87,7 +87,7 @@ export async function refreshTokenHandler(request: FastifyRequest, reply: Fastif
     // Navegador manda pelo cookie; script ou integração pode mandar no corpo.
     const refreshToken = lerRefreshTokenDaRequisicao(request)
     if (!refreshToken) {
-      reply.status(401).send({ message: 'Refresh token é obrigatório', success: false })
+      reply.status(401).send({ message: 'Sua sessão expirou. Faça login de novo.', success: false })
       return
     }
     const { token, refreshToken: novoRefresh, expiresAt, refreshExpiresAt, usuario } =
@@ -131,7 +131,7 @@ export async function logoutHandler(request: FastifyRequest, reply: FastifyReply
     request.log.error({ err: erro }, 'Falha ao revogar sessão no logout')
   }
   limparCookiesDeSessao(reply)
-  reply.send({ message: 'Logout realizado com sucesso', success: true })
+  reply.send({ message: 'Você saiu da sua conta.', success: true })
 }
 
 export async function twoFactorLoginHandler(request: FastifyRequest, reply: FastifyReply): Promise<void> {
@@ -152,7 +152,7 @@ export async function twoFactorLoginHandler(request: FastifyRequest, reply: Fast
 
     const verified = await twoFactorService.verifyTwoFactorCode(userId, code)
     if (!verified.valid) {
-      reply.status(400).send({ message: 'Código 2FA inválido', success: false })
+      reply.status(400).send({ message: 'Código incorreto. Confira o código do aplicativo autenticador e tente de novo.', success: false })
       return
     }
 
@@ -162,6 +162,12 @@ export async function twoFactorLoginHandler(request: FastifyRequest, reply: Fast
     definirCookiesDeSessao(reply, { token, refreshToken }, { expiresAt, refreshExpiresAt })
     reply.send({ data: { usuario }, success: true })
   } catch (error: any) {
-    reply.status(400).send({ message: error.message ?? 'Erro na verificação 2FA', success: false })
+    // Só a recusa conhecida viaja; o resto é falha nossa e a mensagem dela
+    // pode carregar detalhe interno (banco, biblioteca) para a tela de login.
+    if (typeof error?.message === 'string' && error.message.startsWith('Desafio de 2FA')) {
+      reply.status(400).send({ message: error.message, success: false })
+      return
+    }
+    erroInterno(request, reply, error, 'Erro na verificação em duas etapas')
   }
 }

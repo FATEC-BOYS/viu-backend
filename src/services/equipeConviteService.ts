@@ -52,7 +52,7 @@ export class EquipeConviteService {
     isAdmin: boolean,
   ): Promise<string> {
     const papeis = ['LIDER', 'DESIGNER', 'REVISOR', 'CLIENTE']
-    if (!papeis.includes(papel)) throw new Error(`Papel inválido. Use: ${papeis.join(', ')}`)
+    if (!papeis.includes(papel)) throw new Error('Papel inválido. Escolha entre líder, designer, revisor ou cliente da equipe.')
 
     const [equipe, convidado, convidadoPor] = await Promise.all([
       prisma.equipe.findUnique({ where: { id: equipeId }, select: { id: true, nome: true } }),
@@ -134,7 +134,7 @@ export class EquipeConviteService {
         where: { id: convite.id },
         data: { status: 'EXPIRADO', respondidoEm: new Date() },
       })
-      throw new Error('Este convite expirou')
+      throw new Error('Este convite expirou. Peça um novo convite para participar.')
     }
 
     // Verifica novamente se já é membro (pode ter sido adicionado diretamente)

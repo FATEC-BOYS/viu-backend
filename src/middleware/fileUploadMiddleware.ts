@@ -2,7 +2,12 @@ import { FastifyRequest, FastifyReply } from 'fastify'
 import path from 'path'
 // Limites e tipos vivem em config/uploadLimits para que middleware, plugin do
 // multipart e a rota que informa o frontend leiam o mesmo número.
-import { ALLOWED_MIME_TYPES, FILE_SIZE_LIMITS, limiteEfetivo } from '../config/uploadLimits.js'
+import {
+  ALLOWED_MIME_TYPES,
+  FILE_SIZE_LIMITS,
+  MAX_UPLOAD_BYTES,
+  limiteEfetivo,
+} from '../config/uploadLimits.js'
 import { erroInterno } from '../utils/erroInterno.js'
 
 // Assinaturas de magic bytes para os tipos mais comuns
@@ -53,6 +58,41 @@ export function getFileCategory(mimeType: string): keyof typeof FILE_SIZE_LIMITS
   return 'document'
 }
 
+const ROTULO_CATEGORIA: Record<keyof typeof FILE_SIZE_LIMITS, string> = {
+  image: 'imagem',
+  video: 'vídeo',
+  audio: 'áudio',
+  document: 'documento',
+}
+
+const MENSAGEM_FORMATO_NAO_ACEITO =
+  'Este formato de arquivo não é aceito. Envie imagem (JPG, PNG, GIF ou WebP), ' +
+  'vídeo (MP4, MOV, AVI ou WebM), áudio (MP3, WAV, WebM, OGG ou M4A) ou ' +
+  'documento (PDF, DOC, DOCX, XLS, XLSX ou ZIP).'
+
+const MENSAGEM_CONTEUDO_DIVERGENTE =
+  'Este arquivo não parece ser do formato indicado pelo nome dele. ' +
+  'Confira o arquivo e envie de novo.'
+
+/**
+ * Arquivo acima do teto do multipart nunca chega à checagem de tamanho: o
+ * `toBuffer()` lança antes, e o `catch` transformava isso em 500 "Erro ao
+ * validar arquivo" — justamente para o vídeo de 40 MB, que é o caso que
+ * `uploadLimits` existe para explicar. 413 com o teto real e o próximo passo.
+ */
+function ehArquivoGrandeDemais(erro: any): boolean {
+  return erro?.code === 'FST_REQ_FILE_TOO_LARGE' || erro?.statusCode === 413
+}
+
+function responderArquivoGrandeDemais(reply: FastifyReply) {
+  return reply.status(413).send({
+    message:
+      `Arquivo muito grande. O máximo é ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB. ` +
+      'Envie um arquivo menor.',
+    success: false,
+  })
+}
+
 export function validateFileSize(
   size: number,
   category: keyof typeof FILE_SIZE_LIMITS,
@@ -67,7 +107,7 @@ export async function validateFileUpload(
   try {
     const data = await request.file()
     if (!data) {
-      return reply.status(400).send({ message: 'Nenhum arquivo fornecido', success: false })
+      return reply.status(400).send({ message: 'Escolha um arquivo para enviar.', success: false })
     }
 
     const mimeType = data.mimetype
@@ -75,7 +115,7 @@ export async function validateFileUpload(
 
     if (!validateMimeType(mimeType, extension)) {
       return reply.status(400).send({
-        message: 'Tipo de arquivo não permitido',
+        message: MENSAGEM_FORMATO_NAO_ACEITO,
         success: false,
         allowedTypes: Object.keys(ALLOWED_MIME_TYPES),
       })
@@ -87,14 +127,14 @@ export async function validateFileUpload(
 
     if (!validateFileSize(fileSize, category)) {
       return reply.status(400).send({
-        message: `Arquivo muito grande. Máximo para ${category}: ${limiteEfetivo(category) / (1024 * 1024)}MB`,
+        message: `Arquivo muito grande. O máximo para ${ROTULO_CATEGORIA[category]} é ${limiteEfetivo(category) / (1024 * 1024)} MB. Envie um arquivo menor.`,
         success: false,
       })
     }
 
     if (!checkMagicBytes(buffer, mimeType)) {
       return reply.status(400).send({
-        message: 'Conteúdo do arquivo não corresponde ao tipo declarado',
+        message: MENSAGEM_CONTEUDO_DIVERGENTE,
         success: false,
       })
     }
@@ -109,6 +149,7 @@ export async function validateFileUpload(
       category,
     }
   } catch (error: any) {
+    if (ehArquivoGrandeDemais(error)) return responderArquivoGrandeDemais(reply)
     return erroInterno(request, reply, error, 'Erro ao validar arquivo')
   }
 }
@@ -122,13 +163,13 @@ export async function validateAudioUpload(
     if (!data) {
       return reply
         .status(400)
-        .send({ message: 'Nenhum arquivo de áudio fornecido', success: false })
+        .send({ message: 'Grave ou escolha um áudio para enviar.', success: false })
     }
 
     const mimeType = data.mimetype
     if (!mimeType.startsWith('audio/')) {
       return reply.status(400).send({
-        message: 'O arquivo deve ser de áudio',
+        message: 'Este arquivo não é um áudio. Envie um arquivo de áudio.',
         success: false,
       })
     }
@@ -136,7 +177,7 @@ export async function validateAudioUpload(
     const extension = path.extname(data.filename)
     if (!validateMimeType(mimeType, extension)) {
       return reply.status(400).send({
-        message: `Formato de áudio não suportado: ${extension}`,
+        message: 'Este formato de áudio não é aceito. Envie MP3, WAV, WebM, OGG ou M4A.',
         success: false,
         supportedFormats: ['.mp3', '.wav', '.webm', '.ogg', '.m4a'],
       })
@@ -151,14 +192,14 @@ export async function validateAudioUpload(
 
     if (fileSize > maxSize) {
       return reply.status(400).send({
-        message: `Áudio muito grande. Máximo: ${maxSize / (1024 * 1024)}MB`,
+        message: `Áudio muito grande. O máximo é ${maxSize / (1024 * 1024)} MB. Grave ou envie um áudio menor.`,
         success: false,
       })
     }
 
     if (!checkMagicBytes(buffer, mimeType)) {
       return reply.status(400).send({
-        message: 'Conteúdo do arquivo não corresponde ao tipo de áudio declarado',
+        message: MENSAGEM_CONTEUDO_DIVERGENTE,
         success: false,
       })
     }
@@ -174,6 +215,7 @@ export async function validateAudioUpload(
       fields,
     }
   } catch (error: any) {
+    if (ehArquivoGrandeDemais(error)) return responderArquivoGrandeDemais(reply)
     return erroInterno(request, reply, error, 'Erro ao validar arquivo de áudio')
   }
 }
@@ -187,7 +229,7 @@ export async function validateArteVersaoUpload(
   try {
     const data = await request.file()
     if (!data) {
-      return reply.status(400).send({ message: 'Nenhum arquivo fornecido', success: false })
+      return reply.status(400).send({ message: 'Escolha um arquivo para enviar.', success: false })
     }
 
     const mimeType = data.mimetype
@@ -195,7 +237,7 @@ export async function validateArteVersaoUpload(
 
     if (!validateMimeType(mimeType, extension)) {
       return reply.status(400).send({
-        message: 'Tipo de arquivo não permitido',
+        message: MENSAGEM_FORMATO_NAO_ACEITO,
         success: false,
         allowedTypes: Object.keys(ALLOWED_MIME_TYPES),
       })
@@ -209,14 +251,14 @@ export async function validateArteVersaoUpload(
 
     if (!validateFileSize(fileSize, category)) {
       return reply.status(400).send({
-        message: `Arquivo muito grande. Máximo para ${category}: ${limiteEfetivo(category) / (1024 * 1024)}MB`,
+        message: `Arquivo muito grande. O máximo para ${ROTULO_CATEGORIA[category]} é ${limiteEfetivo(category) / (1024 * 1024)} MB. Envie um arquivo menor.`,
         success: false,
       })
     }
 
     if (!checkMagicBytes(buffer, mimeType)) {
       return reply.status(400).send({
-        message: 'Conteúdo do arquivo não corresponde ao tipo declarado',
+        message: MENSAGEM_CONTEUDO_DIVERGENTE,
         success: false,
       })
     }
@@ -232,6 +274,7 @@ export async function validateArteVersaoUpload(
       },
     }
   } catch (erro) {
+    if (ehArquivoGrandeDemais(erro)) return responderArquivoGrandeDemais(reply)
     return erroInterno(request, reply, erro, 'Erro ao validar arquivo da versão')
   }
 }
@@ -243,7 +286,7 @@ export async function validateArteUpload(
   try {
     const data = await request.file()
     if (!data) {
-      return reply.status(400).send({ message: 'Nenhum arquivo fornecido', success: false })
+      return reply.status(400).send({ message: 'Escolha um arquivo para enviar.', success: false })
     }
 
     const mimeType = data.mimetype
@@ -251,7 +294,7 @@ export async function validateArteUpload(
 
     if (!validateMimeType(mimeType, extension)) {
       return reply.status(400).send({
-        message: 'Tipo de arquivo não permitido',
+        message: MENSAGEM_FORMATO_NAO_ACEITO,
         success: false,
         allowedTypes: Object.keys(ALLOWED_MIME_TYPES),
       })
@@ -266,14 +309,14 @@ export async function validateArteUpload(
 
     if (!validateFileSize(fileSize, category)) {
       return reply.status(400).send({
-        message: `Arquivo muito grande. Máximo para ${category}: ${limiteEfetivo(category) / (1024 * 1024)}MB`,
+        message: `Arquivo muito grande. O máximo para ${ROTULO_CATEGORIA[category]} é ${limiteEfetivo(category) / (1024 * 1024)} MB. Envie um arquivo menor.`,
         success: false,
       })
     }
 
     if (!checkMagicBytes(buffer, mimeType)) {
       return reply.status(400).send({
-        message: 'Conteúdo do arquivo não corresponde ao tipo declarado',
+        message: MENSAGEM_CONTEUDO_DIVERGENTE,
         success: false,
       })
     }
@@ -281,7 +324,7 @@ export async function validateArteUpload(
     const nome = fields.nome?.value?.trim()
     const projetoId = fields.projetoId?.value?.trim()
     if (!nome || !projetoId) {
-      return reply.status(400).send({ message: 'nome e projetoId são obrigatórios', success: false })
+      return reply.status(400).send({ message: 'Dê um nome à arte e escolha o projeto dela.', success: false })
     }
 
     (request as any).arteUploadData = {
@@ -297,6 +340,7 @@ export async function validateArteUpload(
       },
     }
   } catch (erro) {
+    if (ehArquivoGrandeDemais(erro)) return responderArquivoGrandeDemais(reply)
     return erroInterno(request, reply, erro, 'Erro ao validar arquivo da arte')
   }
 }

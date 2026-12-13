@@ -33,7 +33,7 @@ describe('authenticate middleware', () => {
     const reply = createMockReply()
     await authenticate(req, reply)
     expect(reply.statusCode).toBe(401)
-    expect(reply.body.message).toContain('Token não fornecido')
+    expect(reply.body.message).toContain('Faça login para continuar')
   })
 
   it('deve retornar 401 se header não começa com Bearer', async () => {
@@ -49,7 +49,7 @@ describe('authenticate middleware', () => {
     const reply = createMockReply()
     await authenticate(req, reply)
     expect(reply.statusCode).toBe(401)
-    expect(reply.body.message).toContain('Token inválido ou expirado')
+    expect(reply.body.message).toContain('Sua sessão expirou')
   })
 
   it('deve retornar 401 se sessão inativa', async () => {
@@ -146,7 +146,7 @@ describe('authenticate — cookie HttpOnly', () => {
     await authenticate(req, reply)
 
     expect(reply.statusCode).toBe(403)
-    expect(reply.body.message).toContain('Origem não autorizada')
+    expect(reply.body.message).toContain('confirmar a origem')
   })
 
   it('recusa escrita por cookie vinda de origem desconhecida', async () => {

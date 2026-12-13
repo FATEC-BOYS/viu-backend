@@ -131,7 +131,14 @@ export async function estornarFatura(faturaId: string, motivo: string): Promise<
     return { aplicado: false, viaGateway: false, valorDevolvido: fatura.valor }
   }
   if (!ORIGENS_DE_ESTORNO.includes(fatura.status)) {
-    throw new Error(`Não há o que estornar: a fatura está ${fatura.status}`)
+    // O status cru é vocabulário do banco; quem lê precisa do fato.
+    const fato =
+      fatura.status === 'PENDENTE'
+        ? 'esta fatura ainda não foi paga'
+        : fatura.status === 'CANCELADA'
+          ? 'esta fatura foi cancelada'
+          : 'esta fatura não está paga'
+    throw new Error(`Não há o que estornar: ${fato}.`)
   }
 
   /*

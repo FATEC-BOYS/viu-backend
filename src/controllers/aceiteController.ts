@@ -27,7 +27,7 @@ export async function registrarAceite(request: FastifyRequest, reply: FastifyRep
     const { projetoId, termoVersao } = request.body as any
 
     if (!projetoId) {
-      reply.status(400).send({ message: 'projetoId é obrigatório', success: false })
+      reply.status(400).send({ message: 'Escolha o projeto para continuar.', success: false })
       return
     }
 

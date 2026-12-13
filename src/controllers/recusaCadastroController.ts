@@ -16,7 +16,7 @@ export async function recusarCadastroHandler(
   try {
     const { token } = (request.body ?? {}) as { token?: string }
     if (!token) {
-      reply.status(400).send({ message: 'Token ausente.', success: false })
+      reply.status(400).send({ message: 'Este link não vale mais. Se você não reconhece esta conta, fale com o suporte.', success: false })
       return
     }
 

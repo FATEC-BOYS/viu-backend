@@ -201,3 +201,27 @@ describe('estadosQueLevamA', () => {
     expect(estadosQueLevamA(FATURA_TRANSITIONS, 'ESTORNADA')).not.toContain('CANCELADA')
   })
 })
+
+/*
+ * A recusa é copy da interface: quem lê é a pessoa que arrastou o cartão.
+ * Enum cru e "terminal" são vocabulário nosso e não podem voltar para a frase.
+ */
+describe('assertValidTransition — mensagem para a pessoa', () => {
+  it('estado final diz onde está, sem enum nem "terminal"', () => {
+    expect(() => assertValidTransition('Projeto', PROJETO_TRANSITIONS, 'CONCLUIDO', 'EM_ANDAMENTO'))
+      .toThrow('Projeto concluído não pode mais mudar de status.')
+  })
+
+  it('transição recusada lista os destinos possíveis em português', () => {
+    expect(() => assertValidTransition('Projeto', PROJETO_TRANSITIONS, 'RASCUNHO', 'PAUSADO'))
+      .toThrow(
+        'Projeto aguardando o aceite do cliente não pode ir para "pausado". ' +
+          'Daqui, só pode: em andamento, cancelado.',
+      )
+  })
+
+  it('rótulo respeita a entidade: arte aprovada, pagamento aprovado', () => {
+    expect(() => assertValidTransition('Arte', ARTE_TRANSITIONS, 'APROVADO', 'REJEITADO'))
+      .toThrow('Arte aprovada não pode mais mudar de status.')
+  })
+})

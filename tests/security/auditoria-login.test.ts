@@ -155,7 +155,7 @@ describe('login', () => {
       payload: { email: 'ninguem@test.com', senha: 'qualquer' },
     })
     expect(res.statusCode).toBe(401)
-    expect(res.json().message).toBe('Email ou senha inválidos')
+    expect(res.json().message).toBe('E-mail ou senha incorretos. Confira e tente de novo.')
   })
 })
 

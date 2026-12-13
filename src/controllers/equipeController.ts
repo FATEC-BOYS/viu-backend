@@ -25,7 +25,7 @@ export async function criarEquipeHandler(request: FastifyRequest, reply: Fastify
     const equipe = await criarEquipe(usuario.id, nome, slug)
     reply.status(201).send({ data: equipe, success: true })
   } catch (error: any) {
-    if (error.message.includes('Slug já está em uso')) {
+    if (error.message.includes('endereço da equipe já está em uso')) {
       reply.status(409).send({ message: error.message, success: false })
       return
     }
@@ -79,7 +79,7 @@ export async function atualizarEquipeHandler(request: FastifyRequest, reply: Fas
       reply.status(403).send({ message: error.message, success: false })
       return
     }
-    if (error.message.includes('Slug já está em uso')) {
+    if (error.message.includes('endereço da equipe já está em uso')) {
       reply.status(409).send({ message: error.message, success: false })
       return
     }

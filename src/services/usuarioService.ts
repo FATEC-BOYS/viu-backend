@@ -10,7 +10,7 @@ import { normalizarEmail } from '../utils/email.js'
 
 export class RefreshTokenInvalidoError extends Error {
   constructor() {
-    super('Refresh token inválido ou expirado')
+    super('Sua sessão expirou. Faça login de novo.')
     this.name = 'RefreshTokenInvalidoError'
   }
 }
@@ -38,13 +38,13 @@ export interface ListUsuariosParams {
  * novo". Acontece bastante com quem nunca pediu conta — o designer cadastrou
  * o cliente, e meses depois o cliente tenta se cadastrar sozinho.
  *
- * A frase fica igual de propósito: o controller ainda a usa para escolher o
- * 400, e trocar as duas coisas ao mesmo tempo é como um 422 vira 500 calado.
+ * Quem escolhe o status é o `codigo`, não a frase — por isso a frase pode
+ * dizer o próximo passo sem virar um 500 calado no dia em que mudar.
  */
 export class EmailEmUsoError extends Error {
   readonly codigo = 'EMAIL_EM_USO'
   constructor() {
-    super('Email já está em uso')
+    super('Este e-mail já está em uso em outra conta. Confira o endereço ou use outro e-mail.')
     this.name = 'EmailEmUsoError'
   }
 }
@@ -52,7 +52,7 @@ export class EmailEmUsoError extends Error {
 export class ContaIndisponivelError extends Error {
   readonly codigo = 'CONTA_INDISPONIVEL'
   constructor() {
-    super('Esta conta não está mais ativa no VIU.')
+    super('Esta conta não está mais ativa no VIU. Confira o e-mail ou use outro endereço.')
     this.name = 'ContaIndisponivelError'
   }
 }
@@ -61,7 +61,7 @@ export class ContaIndisponivelError extends Error {
 export class CredenciaisInvalidasError extends Error {
   readonly codigo = 'CREDENCIAIS_INVALIDAS'
   constructor() {
-    super('Email ou senha inválidos')
+    super('E-mail ou senha incorretos. Confira e tente de novo.')
     this.name = 'CredenciaisInvalidasError'
   }
 }

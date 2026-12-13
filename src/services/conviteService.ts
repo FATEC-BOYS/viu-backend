@@ -111,7 +111,7 @@ export class ConviteService {
         where: { id: convite.id },
         data: { status: 'EXPIRADO', respondidoEm: new Date() },
       })
-      throw new Error('Este convite expirou')
+      throw new Error('Este convite expirou. Peça um novo convite para participar.')
     }
     if (convite.projeto.status !== 'RASCUNHO') {
       throw new Error('O projeto associado a este convite não está mais aguardando confirmação')

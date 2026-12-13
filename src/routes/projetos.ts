@@ -13,6 +13,7 @@ import {
   listProjetos,
   getProjetoById,
   createProjeto,
+  createPrimeiraEntrega,
   updateProjeto,
   deleteProjeto,
   dashboardStats,
@@ -20,6 +21,7 @@ import {
 } from '../controllers/projetoController.js'
 import {
   validateCreateProjeto,
+  validatePrimeiraEntrega,
   validateUpdateProjeto,
 } from '../middleware/projetoMiddleware.js'
 import { authenticate } from '../middleware/authMiddleware.js'
@@ -27,6 +29,7 @@ import { requireOwnership, requireRole, requireDesignerDoProjeto } from '../midd
 import { validatePagination, validateCuidParam } from '../middleware/validationMiddleware.js'
 import { requirePlanLimit } from '../middleware/planLimitMiddleware.js'
 import { requireEmailVerificado } from '../middleware/emailVerificadoMiddleware.js'
+import { limitarCriacaoDeCliente } from '../middleware/registroLimiteMiddleware.js'
 
 export async function projetosRoutes(fastify: FastifyInstance) {
   // Listagem com filtros e paginação (requer autenticação e validação)
@@ -40,6 +43,26 @@ export async function projetosRoutes(fastify: FastifyInstance) {
       preHandler: [authenticate, requireEmailVerificado, requirePlanLimit('projetos'), validateCreateProjeto],
     },
     createProjeto,
+  )
+  /*
+   * Primeira entrega (onboarding): cliente + projeto numa transação só.
+   * As guardas são as dos dois endpoints que ela substitui somadas —
+   * e-mail verificado e teto de projetos de `POST /projetos`, e o balde de
+   * criação de clientes de `POST /clientes`, que é o que limita quantos
+   * e-mails alguém pode testar para descobrir quem tem conta no VIU.
+   */
+  fastify.post(
+    '/projetos/primeira-entrega',
+    {
+      preHandler: [
+        authenticate,
+        requireEmailVerificado,
+        requirePlanLimit('projetos'),
+        limitarCriacaoDeCliente,
+        validatePrimeiraEntrega,
+      ],
+    },
+    createPrimeiraEntrega,
   )
   // Atualização de projeto com validação (requer autenticação, validação de ID e ownership)
   fastify.put(

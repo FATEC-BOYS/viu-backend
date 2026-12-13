@@ -227,7 +227,7 @@ describe('getPreviewByToken', () => {
       arteId: 'carte0000000000000000001', somenteLeitura: false, expiraEm: null,
       revogado: true, limiteTentativas: null, acessos: 0, criadoEm: AGORA,
     })
-    await expect(service.getPreviewByToken('tok')).rejects.toThrow('Link revogado')
+    await expect(service.getPreviewByToken('tok')).rejects.toThrow('Este link foi revogado')
     expect(db.arte.findUnique).not.toHaveBeenCalled()
   })
 })

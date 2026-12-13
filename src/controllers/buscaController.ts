@@ -16,7 +16,7 @@ export async function buscar(request: FastifyRequest, reply: FastifyReply): Prom
     } = (request.query || {}) as any
 
     if (!q || String(q).trim().length < 2) {
-      reply.status(400).send({ message: 'Parâmetro "q" deve ter ao menos 2 caracteres', success: false })
+      reply.status(400).send({ message: 'Digite pelo menos 2 caracteres para buscar.', success: false })
       return
     }
 

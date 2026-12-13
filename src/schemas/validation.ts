@@ -11,6 +11,57 @@ import {
   UNIDADES_FEDERATIVAS,
 } from '../utils/documentos.js';
 
+/*
+ * Mensagem padrão do Zod é inglês cru ("Required", "String must contain at
+ * least 2 character(s)", "Invalid enum value. Expected 'IMAGEM' | ...") e ela
+ * viaja no `errors[]` de toda resposta 400 — ou seja, é copy da interface,
+ * só que escrita pela biblioteca. Campo com mensagem própria nos schemas
+ * abaixo continua mandando (mensagem explícita vence o errorMap); este mapa
+ * cobre o resto: campo ausente, tipo errado, teto sem mensagem, enum sem
+ * errorMap. Sem ele, cada schema novo nasce vazando inglês até alguém lembrar.
+ */
+z.setErrorMap((issue, ctx) => {
+  switch (issue.code) {
+    case z.ZodIssueCode.invalid_type:
+      if (issue.received === 'undefined') return { message: 'Este campo é obrigatório.' };
+      return { message: 'Confira este campo: o valor enviado não serve aqui.' };
+    case z.ZodIssueCode.invalid_string:
+      if (issue.validation === 'email') return { message: 'E-mail inválido. Confira o endereço digitado.' };
+      if (issue.validation === 'datetime') return { message: 'Data inválida. Confira a data informada.' };
+      if (issue.validation === 'cuid' || issue.validation === 'uuid') {
+        return { message: 'Endereço inválido. Confira o link e tente de novo.' };
+      }
+      return { message: 'Confira o formato deste campo.' };
+    case z.ZodIssueCode.too_small:
+      if (issue.type === 'string') {
+        return { message: `Precisa ter pelo menos ${issue.minimum} caracteres.` };
+      }
+      if (issue.type === 'array') {
+        return { message: `Selecione pelo menos ${issue.minimum} ${issue.minimum === 1 ? 'item' : 'itens'}.` };
+      }
+      return { message: `Precisa ser pelo menos ${issue.minimum}.` };
+    case z.ZodIssueCode.too_big:
+      if (issue.type === 'string') {
+        return { message: `Precisa ter no máximo ${issue.maximum} caracteres.` };
+      }
+      if (issue.type === 'array') {
+        return { message: `Selecione no máximo ${issue.maximum} itens.` };
+      }
+      return { message: `Precisa ser no máximo ${issue.maximum}.` };
+    case z.ZodIssueCode.invalid_enum_value:
+      return { message: 'Escolha uma das opções disponíveis.' };
+    case z.ZodIssueCode.unrecognized_keys:
+      return { message: 'Confira os dados enviados: há campos que não são aceitos aqui.' };
+    case z.ZodIssueCode.invalid_date:
+      return { message: 'Data inválida. Confira a data informada.' };
+    default:
+      // `custom` sem mensagem e o resto: a frase genérica acionável em vez do
+      // inglês da biblioteca. Quem escreveu refine com mensagem própria não
+      // passa por aqui — a dela vence.
+      return { message: ctx.defaultError === 'Invalid input' ? 'Confira este campo.' : ctx.defaultError };
+  }
+});
+
 // ===== VALIDAÇÃO DE SENHA FORTE =====
 
 // Lista de senhas comuns que devem ser bloqueadas
@@ -56,18 +107,18 @@ const strongPasswordSchema = z
  * que não existe.
  */
 export const ResolverClienteRequestSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Email inválido'),
+  email: z.string().trim().toLowerCase().email('E-mail inválido'),
   nome: z.string().min(2, 'Nome deve ter pelo menos 2 caracteres'),
   telefone: z.string().optional(),
 });
 
 export const CreateUsuarioRequestSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Email inválido'),
+  email: z.string().trim().toLowerCase().email('E-mail inválido'),
   senha: strongPasswordSchema,
   nome: z.string().min(2, 'Nome deve ter pelo menos 2 caracteres'),
   telefone: z.string().optional(),
   tipo: z.enum(['DESIGNER', 'CLIENTE'], {
-    required_error: 'Tipo deve ser DESIGNER ou CLIENTE'
+    required_error: 'Escolha se a conta é de designer ou de cliente.'
   }),
   /*
    * O aceite dos termos da plataforma. Opcional AQUI e obrigatório na porta
@@ -83,7 +134,7 @@ export const CreateUsuarioRequestSchema = z.object({
 });
 
 export const UpdateUsuarioRequestSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Email inválido').optional(),
+  email: z.string().trim().toLowerCase().email('E-mail inválido').optional(),
   nome: z.string().min(2, 'Nome deve ter pelo menos 2 caracteres').optional(),
   telefone: z.string().optional(),
   avatar: z.string().optional(),
@@ -93,31 +144,31 @@ export const UpdateUsuarioRequestSchema = z.object({
 });
 
 export const LoginRequestSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Email inválido'),
+  email: z.string().trim().toLowerCase().email('E-mail inválido'),
   senha: z.string().min(1, 'Senha é obrigatória'),
 });
 
 export const ForgotPasswordRequestSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Email inválido'),
+  email: z.string().trim().toLowerCase().email('E-mail inválido'),
 });
 
 export const ResetPasswordRequestSchema = z.object({
-  token: z.string().min(64, 'Token inválido').max(64, 'Token inválido'),
+  token: z.string().min(64, 'Este link não vale mais. Peça um novo para continuar.').max(64, 'Este link não vale mais. Peça um novo para continuar.'),
   password: strongPasswordSchema,
 });
 
 export const ResendVerificationSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Email inválido'),
+  email: z.string().trim().toLowerCase().email('E-mail inválido'),
 });
 
 export const RefreshTokenSchema = z.object({
-  refreshToken: z.string().min(1, 'Refresh token é obrigatório'),
+  refreshToken: z.string().min(1, 'Sua sessão expirou. Faça login de novo.'),
 });
 
 export const TwoFactorLoginSchema = z.object({
   // O desafio assinado emitido pelo login com senha é a credencial; userId
   // sozinho não prova nada e não é mais aceito como substituto.
-  desafio2FA: z.string().min(1, 'desafio2FA é obrigatório'),
+  desafio2FA: z.string().min(1, 'Faça login de novo para continuar a verificação.'),
   userId: z.string().min(1).optional(),
   code: z.string().trim().min(6).max(10),
 });
@@ -137,15 +188,40 @@ export const CreateProjetoRequestSchema = z.object({
   nome: z.string().min(2, 'Nome do projeto deve ter pelo menos 2 caracteres'),
   // colunas nullable no schema Prisma — a UI envia null quando o campo fica vazio
   descricao: z.string().nullable().optional(),
-  clienteId: z.string().cuid('ID do cliente inválido'),
-  designerId: z.string().cuid('ID do designer inválido').optional(),
+  clienteId: z.string().cuid('Cliente inválido. Selecione o cliente de novo.'),
+  designerId: z.string().cuid('Designer inválido. Selecione o designer de novo.').optional(),
   // 0 é válido: projeto sem orçamento definido ainda
   orcamento: z.number().int().nonnegative('Orçamento não pode ser negativo').optional(),
   prazo: dataFlexivel.nullable().optional(),
   // status omitted — always starts as EM_ANDAMENTO; callers cannot pre-set it
   // equipeId is organizational only and does not grant project access
-  equipeId: z.string().cuid('ID da equipe inválido').optional(),
+  equipeId: z.string().cuid('Equipe inválida. Selecione a equipe de novo.').optional(),
 });
+
+/*
+ * Primeira entrega (onboarding): cliente + projeto numa chamada só.
+ *
+ * As regras de cada campo são as MESMAS dos endpoints que ela substitui —
+ * nome do projeto como em `CreateProjetoRequestSchema`, nome e e-mail do
+ * cliente como em `ResolverClienteRequestSchema` (e-mail canônico: trim +
+ * minúsculas). Divergir aqui faria o onboarding aceitar o que o wizard
+ * recusa, ou o contrário, para a mesma pessoa.
+ *
+ * `descricao` aceita `null` além de ausente porque é assim que a interface
+ * manda campo vazio (ver o comentário em `CreateProjetoRequestSchema`).
+ */
+export const PrimeiraEntregaRequestSchema = z.object({
+  projeto: z.object({
+    nome: z.string().min(2, 'Nome do projeto deve ter pelo menos 2 caracteres'),
+    descricao: z.string().nullable().optional(),
+  }),
+  cliente: z.object({
+    nome: z.string().min(2, 'Nome deve ter pelo menos 2 caracteres'),
+    email: z.string().trim().toLowerCase().email('E-mail inválido'),
+  }),
+});
+
+export type PrimeiraEntregaRequest = z.infer<typeof PrimeiraEntregaRequestSchema>;
 
 export const UpdateProjetoRequestSchema = z.object({
   nome: z.string().min(2, 'Nome do projeto deve ter pelo menos 2 caracteres').optional(),
@@ -154,7 +230,7 @@ export const UpdateProjetoRequestSchema = z.object({
   orcamento: z.number().int().nonnegative('Orçamento não pode ser negativo').optional(),
   prazo: dataFlexivel.nullable().optional(),
   // equipeId is organizational only and does not grant project access; null removes the link
-  equipeId: z.string().cuid('ID da equipe inválido').nullable().optional(),
+  equipeId: z.string().cuid('Equipe inválida. Selecione a equipe de novo.').nullable().optional(),
 }).refine(data => Object.keys(data).length > 0, {
   message: 'Pelo menos um campo deve ser fornecido para atualização'
 });
@@ -165,7 +241,7 @@ export const CreateArteRequestSchema = z.object({
   nome: z.string().min(1, 'Nome da arte é obrigatório'),
   descricao: z.string().optional(),
   tipo: z.enum(['IMAGEM', 'VIDEO', 'DOCUMENTO', 'AUDIO']),
-  projetoId: z.string().cuid('ID do projeto inválido'),
+  projetoId: z.string().cuid('Projeto inválido. Selecione o projeto de novo.'),
 });
 
 // ===== SCHEMAS DE FEEDBACK =====
@@ -173,10 +249,10 @@ export const CreateArteRequestSchema = z.object({
 export const CreateFeedbackRequestSchema = z.object({
   conteudo: z.string().min(1, 'Conteúdo do feedback é obrigatório'),
   tipo: z.enum(['TEXTO', 'AUDIO', 'POSICIONAL']).default('TEXTO'),
-  arteId: z.string().cuid('ID da arte inválido'),
+  arteId: z.string().cuid('Arte inválida. Abra a arte de novo.'),
   posicaoX: z.number().optional(),
   posicaoY: z.number().optional(),
-  parentId: z.string().cuid('ID do feedback pai inválido').optional(),
+  parentId: z.string().cuid('Comentário inválido. Reabra a conversa e tente de novo.').optional(),
 });
 
 // ===== SCHEMAS DE TAREFA =====
@@ -186,8 +262,8 @@ export const CreateTarefaRequestSchema = z.object({
   descricao: z.string().optional(),
   status: z.enum(['PENDENTE', 'EM_ANDAMENTO', 'CONCLUIDA', 'CANCELADA']).default('PENDENTE'),
   prioridade: z.enum(['BAIXA', 'MEDIA', 'ALTA', 'URGENTE']).default('MEDIA'),
-  projetoId: z.string().cuid('ID do projeto inválido'),
-  responsavelId: z.string().cuid('ID do responsável inválido').optional(),
+  projetoId: z.string().cuid('Projeto inválido. Selecione o projeto de novo.'),
+  responsavelId: z.string().cuid('Responsável inválido. Selecione o responsável de novo.').optional(),
   prazo: z.string().datetime('Data de prazo inválida').optional(),
 });
 
@@ -196,7 +272,7 @@ export const UpdateTarefaRequestSchema = z.object({
   descricao: z.string().optional(),
   status: z.enum(['PENDENTE', 'EM_ANDAMENTO', 'CONCLUIDA', 'CANCELADA']).optional(),
   prioridade: z.enum(['BAIXA', 'MEDIA', 'ALTA', 'URGENTE']).optional(),
-  responsavelId: z.string().cuid('ID do responsável inválido').optional(),
+  responsavelId: z.string().cuid('Responsável inválido. Selecione o responsável de novo.').optional(),
   prazo: z.string().datetime('Data de prazo inválida').optional(),
 }).refine(data => Object.keys(data).length > 0, {
   message: 'Pelo menos um campo deve ser fornecido para atualização'
@@ -207,7 +283,7 @@ export const UpdateTarefaRequestSchema = z.object({
 export const CreateAprovacaoRequestSchema = z.object({
   status: z.enum(['PENDENTE', 'APROVADO', 'REJEITADO']).default('PENDENTE'),
   comentario: z.string().optional(),
-  arteId: z.string().cuid('ID da arte inválido'),
+  arteId: z.string().cuid('Arte inválida. Abra a arte de novo.'),
   versaoNumero: z.number().int().positive().optional(),
 });
 
@@ -225,7 +301,7 @@ export const PaginationSchema = z.object({
 });
 
 export const IdParamSchema = z.object({
-  id: z.string().cuid('ID inválido'),
+  id: z.string().cuid('Endereço inválido. Confira o link e tente de novo.'),
 });
 
 // Schema para validar query strings de busca
@@ -243,15 +319,15 @@ export const SearchQuerySchema = z.object({
 // Schema para validar parâmetros de ID em paths
 export const CuidParamSchema = z.object({
   id: z.string()
-    .cuid('ID deve ser um CUID válido')
-    .min(1, 'ID é obrigatório'),
+    .cuid('Endereço inválido. Confira o link e tente de novo.')
+    .min(1, 'Endereço inválido. Confira o link e tente de novo.'),
 });
 
 // Schema para validar múltiplos IDs
 export const MultipleIdsSchema = z.object({
-  ids: z.array(z.string().cuid('Cada ID deve ser um CUID válido'))
-    .min(1, 'Pelo menos um ID deve ser fornecido')
-    .max(100, 'Máximo de 100 IDs por requisição'),
+  ids: z.array(z.string().cuid('Há um item inválido na lista. Atualize a página e tente de novo.'))
+    .min(1, 'Selecione pelo menos um item.')
+    .max(100, 'Selecione no máximo 100 itens de cada vez.'),
 });
 
 // ===== SCHEMAS DE 2FA =====
@@ -268,7 +344,7 @@ export const DisableTwoFactorRequestSchema = z.object({
 });
 
 export const VerifyTwoFactorCodeRequestSchema = z.object({
-  desafio2FA: z.string().min(1, 'desafio2FA é obrigatório'),
+  desafio2FA: z.string().min(1, 'Faça login de novo para continuar a verificação.'),
   // Hífen liberado: código de backup é XXXX-XXXX e a regex antiga o recusava.
   code: z.string().trim().min(6).max(10).regex(/^[A-Za-z0-9-]+$/, 'Código inválido'),
 });
@@ -280,7 +356,7 @@ export const RegenerateBackupCodesRequestSchema = z.object({
 // ===== SCHEMAS DE AUDIT LOGS & SECURITY =====
 
 export const AuditLogsQuerySchema = z.object({
-  usuarioId: z.string().cuid('ID do usuário inválido').optional(),
+  usuarioId: z.string().cuid('Usuário inválido. Selecione a pessoa de novo.').optional(),
   action: z.string()
     .max(50, 'Ação muito longa')
     .regex(/^[A-Z_]+$/, 'Ação deve conter apenas letras maiúsculas e underscores')
@@ -310,7 +386,7 @@ export const AuditLogsQuerySchema = z.object({
 );
 
 export const AuditStatsQuerySchema = z.object({
-  usuarioId: z.string().cuid('ID do usuário inválido').optional(),
+  usuarioId: z.string().cuid('Usuário inválido. Selecione a pessoa de novo.').optional(),
   startDate: z.string().datetime('Data inicial inválida').optional(),
   endDate: z.string().datetime('Data final inválida').optional(),
 }).refine(
@@ -355,8 +431,8 @@ export const RecentActivityQuerySchema = z.object({
 
 export const UserIdParamSchema = z.object({
   userId: z.string()
-    .cuid('ID do usuário deve ser um CUID válido')
-    .min(1, 'ID do usuário é obrigatório'),
+    .cuid('Endereço inválido. Confira o link e tente de novo.')
+    .min(1, 'Endereço inválido. Confira o link e tente de novo.'),
 });
 
 // ===== TIPOS INFERIDOS =====
@@ -397,8 +473,8 @@ export const PagarFaturaPixSchema = z.object({
 })
 
 export const SolicitarSaqueSchema = z.object({
-  chavePixId: z.string().min(1, 'chavePixId é obrigatório'),
-  valor: z.number().int('Valor deve ser inteiro em centavos').positive('Valor deve ser positivo'),
+  chavePixId: z.string().min(1, 'Escolha uma chave PIX para o saque.'),
+  valor: z.number().int('Informe o valor do saque em reais e centavos.').positive('Valor deve ser positivo'),
   // Gerada pelo cliente por tentativa de saque (uuid): duplo clique e retry
   // de rede devolvem o mesmo saque em vez de criar outro.
   chaveIdempotencia: z.string().min(8).max(128).optional(),
@@ -446,7 +522,7 @@ const MENSAGEM_POR_TIPO: Record<'CPF' | 'EMAIL' | 'TELEFONE' | 'ALEATORIA', stri
 export const CadastrarChavePixSchema = z
   .object({
     tipo: z.enum(['CPF', 'EMAIL', 'TELEFONE', 'ALEATORIA'], {
-      errorMap: () => ({ message: 'Tipo deve ser CPF, EMAIL, TELEFONE ou ALEATORIA' }),
+      errorMap: () => ({ message: 'Escolha o tipo da chave PIX.' }),
     }),
     chave: z.string().trim().min(1, 'Chave PIX é obrigatória').max(256),
     titular: z.string().trim().min(1, 'Nome do titular é obrigatório').max(256),
@@ -480,29 +556,29 @@ export const CriarEquipeSchema = z.object({
   slug: z.string()
     .min(2)
     .max(50)
-    .regex(SLUG_REGEX, 'Slug deve conter apenas letras minúsculas, números e hífens'),
+    .regex(SLUG_REGEX, 'O endereço da equipe só pode ter letras minúsculas, números e hífens.'),
 })
 
 export const AtualizarEquipeSchema = z.object({
   nome: z.string().min(2).max(100).optional(),
-  slug: z.string().min(2).max(50).regex(SLUG_REGEX, 'Slug inválido').optional(),
+  slug: z.string().min(2).max(50).regex(SLUG_REGEX, 'O endereço da equipe só pode ter letras minúsculas, números e hífens.').optional(),
 })
 
 export const AdicionarMembroSchema = z.object({
-  usuarioId: z.string().cuid('ID de usuário inválido'),
+  usuarioId: z.string().cuid('Usuário inválido. Selecione a pessoa de novo.'),
   papel: z.enum(['LIDER', 'DESIGNER', 'REVISOR', 'CLIENTE'], {
-    errorMap: () => ({ message: 'Papel deve ser LIDER, DESIGNER, REVISOR ou CLIENTE' }),
+    errorMap: () => ({ message: 'Escolha um papel válido para a equipe.' }),
   }),
 })
 
 export const AtualizarPapelSchema = z.object({
   papel: z.enum(['LIDER', 'DESIGNER', 'REVISOR', 'CLIENTE'], {
-    errorMap: () => ({ message: 'Papel deve ser LIDER, DESIGNER, REVISOR ou CLIENTE' }),
+    errorMap: () => ({ message: 'Escolha um papel válido para a equipe.' }),
   }),
 })
 
 export const VincularProjetoSchema = z.object({
-  projetoId: z.string().cuid('ID de projeto inválido'),
+  projetoId: z.string().cuid('Projeto inválido. Selecione o projeto de novo.'),
 })
 
 /**
@@ -517,12 +593,12 @@ export const VincularProjetoSchema = z.object({
 export const PlanoSchema = z.object({
   nome: z.string().min(2, 'Nome deve ter pelo menos 2 caracteres'),
   tipo: z.enum(['DESIGNER', 'CLIENTE'], {
-    required_error: 'Tipo deve ser DESIGNER ou CLIENTE',
+    required_error: 'Escolha se o plano é para designer ou cliente.',
   }),
   // Centavos, como todo dinheiro no schema. 0 = plano gratuito, que ativa na
   // hora sem passar pelo Mercado Pago.
-  precoMensal: z.number().int('Preço deve ser em centavos').min(0, 'Preço não pode ser negativo'),
-  precoAnual: z.number().int('Preço deve ser em centavos').min(0).nullable().optional(),
+  precoMensal: z.number().int('Informe o preço do plano.').min(0, 'Preço não pode ser negativo'),
+  precoAnual: z.number().int('Informe o preço do plano.').min(0).nullable().optional(),
   taxaPlataforma: z
     .number()
     .min(0, 'A taxa não pode ser negativa')
@@ -630,7 +706,7 @@ export const TermosProjetoSchema = z
 export const DadosFiscaisSchema = z
   .object({
     tipoPessoa: z.enum(['FISICA', 'JURIDICA'], {
-      errorMap: () => ({ message: 'Tipo de pessoa deve ser FISICA ou JURIDICA' }),
+      errorMap: () => ({ message: 'Escolha se é pessoa física ou jurídica.' }),
     }),
     documento: z.string().trim().min(1, 'CPF ou CNPJ é obrigatório'),
     razaoSocial: z

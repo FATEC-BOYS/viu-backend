@@ -101,7 +101,7 @@ export async function resolveSecurityEvent(
 
     if (!usuario?.id) {
       reply.status(401).send({
-        message: 'Usuário não autenticado',
+        message: 'Faça login para continuar.',
         success: false,
       })
       return

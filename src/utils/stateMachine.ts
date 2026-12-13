@@ -98,6 +98,78 @@ export function estadosNaoTerminais(transitions: TransitionMap): string[] {
     .map(([estado]) => estado)
 }
 
+/**
+ * Como cada status se chama para quem lê a tela, por entidade.
+ *
+ * Fica junto dos mapas de transição pelo mesmo motivo do `ROTULO_NOTIFICACAO`:
+ * estado novo sem rótulo aparece na interface escrito `RESOLVIDA_CLIENTE`.
+ * Status fora do mapa cai na forma legível do próprio enum — feio, mas nunca
+ * inglês nem caixa alta gritando.
+ */
+const ROTULOS_STATUS: Record<string, Record<string, string>> = {
+  Projeto: {
+    RASCUNHO: 'aguardando o aceite do cliente',
+    EM_ANDAMENTO: 'em andamento',
+    PAUSADO: 'pausado',
+    CONCLUIDO: 'concluído',
+    CANCELADO: 'cancelado',
+  },
+  Arte: {
+    EM_ANALISE: 'em análise',
+    APROVADO: 'aprovada',
+    REJEITADO: 'recusada',
+  },
+  Tarefa: {
+    PENDENTE: 'pendente',
+    EM_ANDAMENTO: 'em andamento',
+    CONCLUIDA: 'concluída',
+    CANCELADA: 'cancelada',
+  },
+  Aprovação: {
+    PENDENTE: 'pendente',
+    APROVADO: 'aprovada',
+    REJEITADO: 'recusada',
+  },
+  Fatura: {
+    PENDENTE: 'pendente',
+    PAGA: 'paga',
+    CANCELADA: 'cancelada',
+    ESTORNADA: 'estornada',
+  },
+  Pagamento: {
+    PENDENTE: 'pendente',
+    PROCESSANDO: 'em processamento',
+    APROVADO: 'aprovado',
+    REJEITADO: 'recusado',
+    CANCELADO: 'cancelado',
+    ESTORNADO: 'estornado',
+  },
+  Saque: {
+    SOLICITADO: 'solicitado',
+    PROCESSANDO: 'em processamento',
+    CONCLUIDO: 'concluído',
+    CANCELADO: 'cancelado',
+  },
+  Assinatura: {
+    PENDENTE: 'pendente',
+    ATIVA: 'ativa',
+    PAUSADA: 'pausada',
+    CANCELADA: 'cancelada',
+    EXPIRADA: 'expirada',
+  },
+  Disputa: {
+    ABERTA: 'aberta',
+    EM_ANALISE: 'em análise',
+    ESCALADA: 'em análise da equipe do VIU',
+    RESOLVIDA_DESIGNER: 'resolvida a favor do designer',
+    RESOLVIDA_CLIENTE: 'resolvida a favor do cliente',
+  },
+}
+
+function rotuloStatus(entity: string, status: string): string {
+  return ROTULOS_STATUS[entity]?.[status] ?? status.toLowerCase().replace(/_/g, ' ')
+}
+
 // ─── Validação ────────────────────────────────────────────────────────────────
 
 export function assertValidTransition(
@@ -121,10 +193,20 @@ export function assertValidTransition(
    * 409, com a frase inteira. Ver `recusaDeRegra.ts`.
    */
   if (!allowed.includes(to)) {
+    /*
+     * A frase é copy da interface, não log: quem lê é a pessoa que arrastou o
+     * cartão no Board. Enum cru ("CONCLUIDO"), "terminal" e "Transição
+     * inválida" são vocabulário nosso; o que ela precisa saber é onde a coisa
+     * está, que dali não sai (ou para onde pode ir). Os rótulos são por
+     * entidade porque o mesmo status muda de gênero e de sentido — arte
+     * APROVADO é "aprovada", pagamento APROVADO é "aprovado".
+     */
     throw new RecusaDeRegra(
       allowed.length === 0
-        ? `${entity} em status "${from}" é terminal e não pode ser alterado`
-        : `Transição inválida para ${entity}: "${from}" → "${to}". Permitido: ${allowed.join(', ')}`,
+        ? `${entity} ${rotuloStatus(entity, from)} não pode mais mudar de status.`
+        : `${entity} ${rotuloStatus(entity, from)} não pode ir para ` +
+            `"${rotuloStatus(entity, to)}". Daqui, só pode: ` +
+            `${allowed.map((status) => rotuloStatus(entity, status)).join(', ')}.`,
     )
   }
 }

@@ -43,7 +43,7 @@ export async function criarFaturaHandler(
       [/acesso negado|apenas o designer/, 403],
       [/nao encontrado/, 404],
       [/ja existe/, 409],
-      [/nao possui orcamento/, 422],
+      [/orcamento do projeto/, 422],
     ]
 
     /*
@@ -90,7 +90,7 @@ export async function pagarFaturaPixHandler(
       reply.status(403).send({ message: error.message, success: false })
       return
     }
-    if (error.message.includes('já foi paga') || error.message.includes('pagamento pendente') || error.message.includes('pagamento em andamento')) {
+    if (error.message.includes('já foi paga') || error.message.includes('pagamento pendente') || error.message.includes('pagamento em andamento') || error.message.includes('não está mais aguardando pagamento')) {
       reply.status(409).send({ message: error.message, success: false })
       return
     }
