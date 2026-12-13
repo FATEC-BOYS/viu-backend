@@ -103,10 +103,25 @@ export async function usuariosRoutes(fastify: FastifyInstance) {
   }, recusarCadastroHandler)
 
   fastify.post('/auth/login', {
-    // Teto por IP a cada 15 min — bloqueia brute-force sem prejudicar usuário
-    // normal. Ajustável por env porque o valor certo depende de quantas
-    // pessoas dividem o mesmo IP de saída.
-    config: { rateLimit: { max: env.LOGIN_MAX_15MIN, timeWindow: '15 minutes' } },
+    /*
+     * Teto por IP + e-mail a cada 15 min. Só por IP, todo mundo atrás do
+     * mesmo CGNAT/escritório — ou da plataforma inteira, se
+     * TRUST_PROXY_HOPS estiver errado — dividia o balde: dez erros de
+     * estranhos trancavam o login de quem nunca errou. Por IP+e-mail o
+     * brute-force contra uma conta continua barrado sem punir os vizinhos.
+     */
+    config: {
+      rateLimit: {
+        max: env.LOGIN_MAX_15MIN,
+        timeWindow: '15 minutes',
+        // preHandler: a chave lê o e-mail do corpo, que em onRequest ainda não existe.
+        hook: 'preHandler',
+        keyGenerator: (request) => {
+          const email = (request.body as { email?: string } | undefined)?.email
+          return `login:${request.ip}:${(email ?? '').trim().toLowerCase()}`
+        },
+      },
+    },
     preHandler: [validateLogin],
   }, loginUsuario)
 

@@ -5,6 +5,7 @@ import { notificacaoService } from './notificacaoService.js'
 import { env } from '../config/env.js'
 import { planoGratuitoDoDesigner } from './planoGratuito.js'
 import { assinaturaVigente } from './assinaturaVigente.js'
+import { processarWebhookComDedup, WebhookIgnoradoError } from './webhookLogService.js'
 
 const MP_STATUS_MAP: Record<string, string> = {
   authorized: 'ATIVA',
@@ -160,6 +161,28 @@ export class AssinaturaService {
     })
     if (!assinatura) return
 
+    /*
+     * Valor/moeda do preapproval conferidos contra o plano antes de ativar:
+     * assinatura autorizada por outro valor não vira acesso ao plano cheio.
+     * Divergência é IGNORADO (retentar não muda o valor), não erro 500.
+     */
+    if (novoStatus === 'ATIVA') {
+      const recorrente = (preapproval as any).auto_recurring
+      const moeda = recorrente?.currency_id
+      if (moeda && moeda !== 'BRL') {
+        throw new WebhookIgnoradoError(
+          `Preapproval ${preapprovalId} autorizado em ${moeda}, esperado BRL`,
+        )
+      }
+      const valorGateway = Math.round(Number(recorrente?.transaction_amount ?? NaN) * 100)
+      if (Number.isFinite(valorGateway) && valorGateway !== assinatura.plano.precoMensal) {
+        throw new WebhookIgnoradoError(
+          `Preapproval ${preapprovalId} autorizado com valor ${valorGateway} centavos, ` +
+            `esperado ${assinatura.plano.precoMensal} (plano ${assinatura.planoId})`,
+        )
+      }
+    }
+
     // Skip invalid transitions silently (idempotent webhook handling)
     const allowed = ASSINATURA_TRANSITIONS[assinatura.status] ?? []
     if (novoStatus !== assinatura.status && !allowed.includes(novoStatus)) {
@@ -167,14 +190,42 @@ export class AssinaturaService {
       return
     }
 
+    const agora = new Date()
     const updateData: any = { status: novoStatus }
     if (novoStatus === 'ATIVA') {
-      updateData.periodoInicio = new Date()
-      // periodoFim is always 30 days for monthly plans; annual billing is handled by MP renewal events
-      updateData.periodoFim = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+      /*
+       * Renovar estende a partir do fim do período pago (ou de agora, se já
+       * venceu) — e webhook duplicado de uma assinatura já ativa com período
+       * pela frente não estende de novo. Antes, cada evento `authorized`
+       * repetido empurrava o periodoFim mais 30 dias.
+       */
+      const fimAtual = assinatura.periodoFim
+      const jaAtivaComPeriodo =
+        assinatura.status === 'ATIVA' &&
+        fimAtual !== null &&
+        fimAtual.getTime() > agora.getTime() + 24 * 60 * 60 * 1000
+      if (jaAtivaComPeriodo) return
+      const base = fimAtual && fimAtual > agora ? fimAtual : agora
+      updateData.periodoInicio = assinatura.periodoInicio ?? agora
+      updateData.periodoFim = new Date(base.getTime() + 30 * 24 * 60 * 60 * 1000)
+      updateData.renovacaoAutomatica = true
     }
 
-    await prisma.assinatura.update({ where: { id: assinatura.id }, data: updateData })
+    /*
+     * CAS no status lido (+ periodoFim, quando é renovação de ATIVA): dois
+     * webhooks simultâneos não aplicam os dois, nem notificam duas vezes.
+     */
+    const { count } = await prisma.assinatura.updateMany({
+      where: {
+        id: assinatura.id,
+        status: assinatura.status,
+        ...(novoStatus === 'ATIVA' && assinatura.status === 'ATIVA'
+          ? { periodoFim: assinatura.periodoFim }
+          : {}),
+      },
+      data: updateData,
+    })
+    if (count === 0) return
 
     const nomePlano = assinatura.plano.nome
     if (novoStatus === 'ATIVA' && assinatura.status !== 'ATIVA') {
@@ -185,7 +236,7 @@ export class AssinaturaService {
         `Sua assinatura do plano ${nomePlano} está ativa e válida por 30 dias.`,
         { entidadeTipo: 'ASSINATURA', entidadeId: assinatura.id },
       )
-    } else if (novoStatus === 'CANCELADA') {
+    } else if (novoStatus === 'CANCELADA' && assinatura.status !== 'CANCELADA') {
       notificacaoService.dispatch(
         assinatura.usuarioId,
         'ASSINATURA_CANCELADA',
@@ -193,7 +244,7 @@ export class AssinaturaService {
         `Sua assinatura do plano ${nomePlano} foi cancelada.`,
         { entidadeTipo: 'ASSINATURA', entidadeId: assinatura.id },
       )
-    } else if (novoStatus === 'PAUSADA') {
+    } else if (novoStatus === 'PAUSADA' && assinatura.status !== 'PAUSADA') {
       notificacaoService.dispatch(
         assinatura.usuarioId,
         'ASSINATURA_PAUSADA',
@@ -203,6 +254,21 @@ export class AssinaturaService {
       )
     }
   }
+
+  /*
+   * Mesmo dedup do webhook de pagamento: antes, assinatura não tinha
+   * WebhookLog nenhum e evento duplicado reaplicava período/notificação.
+   * Falha propaga para o controller responder 500 e o MP retentar.
+   */
+  async processarWebhookAssinatura(
+    externalId: string,
+    preapprovalId: string,
+    payload: unknown,
+  ) {
+    return processarWebhookComDedup(externalId, 'preapproval', payload, () =>
+      this.handleWebhookAssinatura(preapprovalId),
+    )
+  }
 }
 
 const _svc = new AssinaturaService()
@@ -211,3 +277,4 @@ export const criarAssinatura = (...args: Parameters<AssinaturaService['criarAssi
 export const assinarPlanoGratuito = (...args: Parameters<AssinaturaService['assinarPlanoGratuito']>) => _svc.assinarPlanoGratuito(...args)
 export const cancelarAssinatura = (...args: Parameters<AssinaturaService['cancelarAssinatura']>) => _svc.cancelarAssinatura(...args)
 export const handleWebhookAssinatura = (...args: Parameters<AssinaturaService['handleWebhookAssinatura']>) => _svc.handleWebhookAssinatura(...args)
+export const processarWebhookAssinatura = (...args: Parameters<AssinaturaService['processarWebhookAssinatura']>) => _svc.processarWebhookAssinatura(...args)

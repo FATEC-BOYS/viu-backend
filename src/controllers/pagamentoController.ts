@@ -16,19 +16,23 @@ export async function webhookPagamentoHandler(
     return
   }
 
-  // Responde 200 imediatamente — o MP retry em qualquer falha de resposta e isso
-  // causaria processamento duplicado. A deduplicação real é feita via WebhookLog.
-  reply.status(200).send({ success: true })
-
-  if (body?.type === 'payment' && body?.data?.id) {
-    // externalId = x-request-id é a chave de idempotência recomendada pelo MP.
-    // Fallback para data.id caso o header não venha (dev/sandbox sem x-request-id).
-    const externalId = xRequestId || `mp-payment-${dataId}`
-    setImmediate(() => {
-      processarWebhookAsync(externalId, 'payment', String(body.data.id), body).catch(
-        (err) => console.error('[webhook] Erro inesperado no processamento:', err),
-      )
-    })
+  /*
+   * Processa antes de responder. Era o contrário — 200 imediato e
+   * processamento em setImmediate — e qualquer falha transitória perdia o
+   * evento: o MP, com o 200 na mão, não retentava, e a retentativa manual
+   * batia na dedup do WebhookLog. Agora falha vira 500, o MP retenta, e o
+   * log em ERRO permite reprocessar o mesmo externalId. Duplicado de
+   * verdade continua 200 sem reprocessar.
+   */
+  try {
+    if (body?.type === 'payment' && body?.data?.id) {
+      const externalId = xRequestId || `mp-payment-${dataId}`
+      await processarWebhookAsync(externalId, 'payment', String(body.data.id), body)
+    }
+    reply.status(200).send({ success: true })
+  } catch (erro) {
+    request.log.error({ err: erro }, 'Falha ao processar webhook de pagamento')
+    reply.status(500).send({ message: 'Erro ao processar webhook', success: false })
   }
 }
 

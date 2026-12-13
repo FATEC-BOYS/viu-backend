@@ -70,8 +70,10 @@ export async function aplicarEstornoNosLivros(
       data: { status: 'ESTORNADO' },
     })
 
-    await tx.ledgerEntry.create({
-      data: {
+    await tx.ledgerEntry.upsert({
+      where: { referencia: `estorno-fatura:${faturaId}` },
+      update: {},
+      create: {
         tipo: 'DEBITO',
         valor: fatura.valorLiquidoDesigner,
         descricao,

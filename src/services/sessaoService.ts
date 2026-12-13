@@ -1,4 +1,5 @@
 import prisma from '../database/client.js'
+import { hashTokenDeSessao } from '../utils/tokenHash.js'
 
 export interface ListSessoesParams {
   usuarioId: string
@@ -20,17 +21,30 @@ export class SessaoService {
     const sessoes = await prisma.sessao.findMany({
       where,
       orderBy: { criadoEm: 'desc' },
-      select: { id: true, ativo: true, expiresAt: true, criadoEm: true, token: true },
+      select: { id: true, ativo: true, expiresAt: true, criadoEm: true, tokenHash: true },
     })
 
-    return sessoes.map(({ token, ...s }) => ({
+    return sessoes.map(({ tokenHash, ...s }) => ({
       ...s,
-      isCurrent: currentToken ? token === currentToken : false,
+      isCurrent: currentToken ? tokenHash === hashTokenDeSessao(currentToken) : false,
     }))
   }
 
   async getSessaoById(id: string) {
-    return prisma.sessao.findUnique({ where: { id }, include: { usuario: true } })
+    // Select explícito: `include: { usuario: true }` trazia a linha inteira
+    // do usuário, hash de senha e segredo TOTP inclusos, para um controller
+    // que só precisa saber de quem é a sessão.
+    return prisma.sessao.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        usuarioId: true,
+        tokenHash: true,
+        ativo: true,
+        expiresAt: true,
+        criadoEm: true,
+      },
+    })
   }
 
   async revokeSessao(id: string) {
@@ -41,7 +55,7 @@ export class SessaoService {
 
   async revokeOtherSessoes(usuarioId: string, currentToken: string) {
     return prisma.sessao.updateMany({
-      where: { usuarioId, ativo: true, NOT: { token: currentToken } },
+      where: { usuarioId, ativo: true, NOT: { tokenHash: hashTokenDeSessao(currentToken) } },
       data: { ativo: false },
     })
   }

@@ -11,6 +11,7 @@ import {
 import { validateBody } from '../middleware/validationMiddleware.js'
 import { COOKIE_REFRESH } from '../utils/authCookies.js'
 import { criarJanelaDeslizante } from '../utils/limiteEmMemoria.js'
+import { origensPermitidas } from '../config/env.js'
 
 /*
  * Teto do /auth/refresh por IP, que cookie nenhum contorna.
@@ -46,6 +47,23 @@ import {
   ResendVerificationSchema,
   TwoFactorLoginSchema,
 } from '../schemas/validation.js'
+
+/*
+ * Login CSRF / logout CSRF / refresh forçado: POST vindo de navegador traz
+ * Origin; se ele existe e não é nosso, recusa. Sem Origin (curl, webhook,
+ * health check) passa — não é navegador e não carrega cookie de ninguém.
+ * É a mesma guarda do authMiddleware, aplicada às rotas de auth que não
+ * passam por ele.
+ */
+async function recusarOrigemEstranha(
+  request: FastifyRequest,
+  reply: import('fastify').FastifyReply,
+): Promise<void> {
+  const origin = request.headers.origin
+  if (origin && !origensPermitidas().includes(origin)) {
+    reply.status(403).send({ message: 'Origem não autorizada', success: false })
+  }
+}
 
 export async function authRoutes(fastify: FastifyInstance) {
   /*
@@ -87,12 +105,12 @@ export async function authRoutes(fastify: FastifyInstance) {
 
   fastify.post('/auth/forgot-password', {
     config: { rateLimit: { max: 5, timeWindow: '15 minutes' } },
-    preHandler: [validateBody(ForgotPasswordRequestSchema)],
+    preHandler: [recusarOrigemEstranha, validateBody(ForgotPasswordRequestSchema)],
   }, forgotPassword)
 
   fastify.post('/auth/reset-password', {
     config: { rateLimit: { max: 5, timeWindow: '15 minutes' } },
-    preHandler: [validateBody(ResetPasswordRequestSchema)],
+    preHandler: [recusarOrigemEstranha, validateBody(ResetPasswordRequestSchema)],
   }, resetPassword)
 
   fastify.get('/auth/verify-email', {
@@ -101,7 +119,7 @@ export async function authRoutes(fastify: FastifyInstance) {
 
   fastify.post('/auth/resend-verification', {
     config: { rateLimit: { max: 3, timeWindow: '15 minutes' } },
-    preHandler: [validateBody(ResendVerificationSchema)],
+    preHandler: [recusarOrigemEstranha, validateBody(ResendVerificationSchema)],
   }, resendVerification)
 
   // Sem validateBody: com sessão por cookie o corpo vem vazio, e o refresh
@@ -135,6 +153,8 @@ export async function authRoutes(fastify: FastifyInstance) {
       },
     },
     preHandler: async (request, reply) => {
+      await recusarOrigemEstranha(request, reply)
+      if (reply.sent) return
       if (janelaRefreshPorIp.registrar(`refresh:${request.ip}`) > TETO_REFRESH_POR_IP) {
         reply
           .status(429)
@@ -143,10 +163,22 @@ export async function authRoutes(fastify: FastifyInstance) {
     },
   }, refreshTokenHandler)
 
-  fastify.post('/auth/logout', {}, logoutHandler)
+  fastify.post('/auth/logout', { preHandler: [recusarOrigemEstranha] }, logoutHandler)
 
   fastify.post('/auth/2fa/login', {
-    config: { rateLimit: { max: 5, timeWindow: '15 minutes' } },
-    preHandler: [validateBody(TwoFactorLoginSchema)],
+    config: {
+      rateLimit: {
+        max: 5,
+        timeWindow: '15 minutes',
+        hook: 'preHandler',
+        // Por IP + desafio: o balde é da tentativa de login, não da
+        // plataforma inteira atrás do mesmo proxy.
+        keyGenerator: (request: FastifyRequest) => {
+          const desafio = (request.body as { desafio2FA?: string } | undefined)?.desafio2FA
+          return `2fa:${request.ip}:${desafio ? desafio.slice(-16) : 'sem-desafio'}`
+        },
+      },
+    },
+    preHandler: [recusarOrigemEstranha, validateBody(TwoFactorLoginSchema)],
   }, twoFactorLoginHandler)
 }

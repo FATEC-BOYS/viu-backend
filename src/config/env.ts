@@ -107,11 +107,27 @@ const envSchema = z.object({
    */
   PIX_EXPIRACAO_HORAS: z.coerce.number().int().positive().default(24),
   FRONTEND_URL: z.string().default('http://localhost:3000'),
+  /**
+   * URL pública da própria API (ex.: https://api.viu.sansadigital.com.br).
+   * Opcional, mas é o que permite conferir na subida se app e API são
+   * cross-site — sem saber o próprio domínio, o servidor não tem como
+   * perceber que `COOKIE_SAMESITE=lax` vai fazer o navegador descartar o
+   * cookie de sessão em silêncio (login "funciona" e a sessão cai no
+   * /auth/me seguinte).
+   */
+  API_PUBLIC_URL: z.string().url().optional(),
   // Cookies de sessão. 'lax' vale quando app e API compartilham o site
   // registrável (viu.app / api.viu.app, ou localhost:3000 / localhost:3001) e
   // já protege contra CSRF. Domínios diferentes exigem 'none' + HTTPS, e aí a
   // proteção passa a ser a guarda de origem em authMiddleware.
-  COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+  /*
+   * Sem default de propósito: "não configurado" precisa ser distinguível de
+   * "configurado como lax". Quando a variável está ausente em produção com
+   * origem https, o efetivo derivado é 'none' (ver validateEnv) — o padrão
+   * antigo, 'lax', é exatamente o que quebra o login quando app e API estão
+   * em domínios registráveis diferentes, e quebra em silêncio.
+   */
+  COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).optional(),
   // Opcional: define o domínio do cookie para compartilhá-lo entre subdomínios.
   COOKIE_DOMAIN: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(),
@@ -183,6 +199,31 @@ const envSchema = z.object({
   // outro site: a proteção contra CSRF que o 'lax' dava desaparece e sobra só a
   // guarda de origem. Nesse modo a lista precisa estar de fato configurada —
   // uma origem http ou localhost aqui é ALLOWED_ORIGINS esquecido no default.
+  /*
+   * App e API cross-site com SameSite explícito diferente de 'none': o
+   * navegador não envia o cookie nas fetch do app e o login cai sem erro
+   * visível. Só dá para afirmar cross-site conhecendo o domínio da API
+   * (API_PUBLIC_URL); sem ele, a derivação do validateEnv cobre o caso da
+   * variável ausente, e o explícito continua sendo decisão de quem opera.
+   */
+  if (data.API_PUBLIC_URL && data.COOKIE_SAMESITE && data.COOKIE_SAMESITE !== 'none') {
+    const siteApi = siteRegistravel(data.API_PUBLIC_URL)
+    const crossSite = origens.filter((o) => {
+      const site = siteRegistravel(o)
+      return site !== null && siteApi !== null && site !== siteApi
+    })
+    if (crossSite.length > 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['COOKIE_SAMESITE'],
+        message:
+          `app (${crossSite.join(', ')}) e API (${data.API_PUBLIC_URL}) são cross-site: ` +
+          `com COOKIE_SAMESITE=${data.COOKIE_SAMESITE} o navegador não envia o cookie de sessão ` +
+          `e o login cai. Use COOKIE_SAMESITE=none ou publique a API num subdomínio do mesmo site.`,
+      })
+    }
+  }
+
   if (data.COOKIE_SAMESITE === 'none') {
     const suspeitas = origens.filter(
       (o) => o.startsWith('http://') || /(^|\/\/)(localhost|127\.0\.0\.1)(:|$)/.test(o),
@@ -199,11 +240,82 @@ const envSchema = z.object({
   }
 })
 
-export type Env = z.infer<typeof envSchema>
+/**
+ * Sufixos públicos onde cada subdomínio é um site próprio para o navegador.
+ * `up.railway.app` e `vercel.app` são o caso real deste deploy: front em
+ * viu.sansadigital.com.br e API em *.up.railway.app são cross-site, embora
+ * os dois sejam "https com subdomínio".
+ */
+const SUFIXOS_PUBLICOS = ['up.railway.app', 'vercel.app', 'netlify.app', 'fly.dev', 'onrender.com']
+
+/** Domínio registrável aproximado de uma URL/origem; null se não parsear. */
+export function siteRegistravel(urlOuOrigem: string): string | null {
+  let host: string
+  try {
+    host = new URL(urlOuOrigem).hostname.toLowerCase()
+  } catch {
+    return null
+  }
+  if (host === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(host)) return host
+  for (const sufixo of SUFIXOS_PUBLICOS) {
+    if (host === sufixo) return host
+    if (host.endsWith(`.${sufixo}`)) {
+      const rotulo = host.slice(0, -(sufixo.length + 1)).split('.').pop()
+      return `${rotulo}.${sufixo}`
+    }
+  }
+  const partes = host.split('.')
+  // ccTLD com segundo nível (com.br, net.br...): o registrável tem 3 rótulos.
+  if (partes.length >= 3 && partes[partes.length - 1]!.length === 2 && partes[partes.length - 2]!.length <= 3) {
+    return partes.slice(-3).join('.')
+  }
+  return partes.slice(-2).join('.')
+}
+
+/**
+ * Origens permitidas já normalizadas: trim, sem barra final, sem vazias.
+ * `ALLOWED_ORIGINS=https://app.exemplo.com, https://www.exemplo.com` (com
+ * espaço depois da vírgula, como qualquer pessoa escreve) fazia a segunda
+ * origem nunca casar — CORS e guarda de CSRF comparavam com o espaço junto.
+ */
+export function origensPermitidas(): string[] {
+  return env.ALLOWED_ORIGINS.split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean)
+}
+
+export type Env = Omit<z.infer<typeof envSchema>, 'COOKIE_SAMESITE'> & {
+  /** Efetivo: o configurado, ou o derivado em validateEnv. */
+  COOKIE_SAMESITE: 'lax' | 'strict' | 'none'
+  /** Falso quando COOKIE_SAMESITE veio da derivação, não da configuração. */
+  COOKIE_SAMESITE_CONFIGURADO: boolean
+}
 
 export function validateEnv(): Env {
   try {
-    return envSchema.parse(process.env)
+    const parsed = envSchema.parse(process.env)
+    /*
+     * Derivação do SameSite quando ninguém configurou.
+     *
+     * Em produção com origem https, 'none' é a escolha que não quebra o
+     * login: se app e API forem cross-site (o deploy atual), 'lax' descarta
+     * o cookie em silêncio; se forem same-site, 'none' + Secure continua
+     * funcionando e a guarda de Origin do authMiddleware segue valendo —
+     * perde-se a proteção extra do SameSite, não a defesa contra CSRF.
+     * Quem quer 'lax' em produção same-site configura explicitamente.
+     * Fora de produção (localhost) 'lax' é o certo e 'none' exigiria Secure.
+     */
+    const origens = parsed.ALLOWED_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
+    const temOrigemHttps = origens.some(
+      (o) => o.startsWith('https://') && !/(^|\/\/)(localhost|127\.0\.0\.1)(:|$)/.test(o),
+    )
+    const derivado =
+      parsed.NODE_ENV === 'production' && temOrigemHttps ? 'none' : 'lax'
+    return {
+      ...parsed,
+      COOKIE_SAMESITE: parsed.COOKIE_SAMESITE ?? derivado,
+      COOKIE_SAMESITE_CONFIGURADO: parsed.COOKIE_SAMESITE !== undefined,
+    }
   } catch (error) {
     if (error instanceof z.ZodError) {
       console.error('❌ Variáveis de ambiente inválidas:')

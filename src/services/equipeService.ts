@@ -43,7 +43,13 @@ export class EquipeService {
     })
     if (!equipe) return null
 
-    const isMembro = isAdmin || equipe.membros.some((m) => m.usuarioId === usuarioId)
+    // Dono conta como membro mesmo sem linha em EquipeMembro (equipes
+    // antigas): isMembro já dizia isso, getEquipe discordava e trancava o
+    // dono fora da própria equipe.
+    const isMembro =
+      isAdmin ||
+      equipe.donoPrincipalId === usuarioId ||
+      equipe.membros.some((m) => m.usuarioId === usuarioId)
     if (!isMembro) throw new Error('Acesso negado')
 
     return equipe

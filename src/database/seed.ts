@@ -10,6 +10,7 @@
 
 import { PrismaClient } from '@prisma/client'
 import bcrypt from 'bcryptjs'
+import { hashTokenDeSessao } from '../utils/tokenHash.js'
 
 const prisma = new PrismaClient()
 
@@ -253,7 +254,7 @@ async function main() {
   const expires = new Date(Date.now() + 1000 * 60 * 60 * 24) // 24 horas
   await prisma.sessao.create({
     data: {
-      token: `session_token_${designer.id}`,
+      tokenHash: hashTokenDeSessao(`session_token_${designer.id}`),
       expiresAt: expires,
       ativo: true,
       usuarioId: designer.id,
@@ -261,7 +262,7 @@ async function main() {
   })
   await prisma.sessao.create({
     data: {
-      token: `session_token_${cliente1.id}`,
+      tokenHash: hashTokenDeSessao(`session_token_${cliente1.id}`),
       expiresAt: expires,
       ativo: true,
       usuarioId: cliente1.id,
@@ -269,7 +270,7 @@ async function main() {
   })
   await prisma.sessao.create({
     data: {
-      token: `session_token_${admin.id}`,
+      tokenHash: hashTokenDeSessao(`session_token_${admin.id}`),
       expiresAt: expires,
       ativo: true,
       usuarioId: admin.id,

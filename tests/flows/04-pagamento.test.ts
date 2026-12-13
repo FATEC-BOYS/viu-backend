@@ -242,13 +242,15 @@ describe('POST /pagamentos/webhook — processar pagamento', () => {
       id: Number(MP_PAYMENT_ID),
       status: 'approved',
       payment_method_id: 'pix',
+      transaction_amount: 1000,
+      currency_id: 'BRL',
     })
 
     db.pagamento.findUnique.mockResolvedValue(PAGAMENTO_DB)
-    db.pagamento.update.mockResolvedValue({ ...PAGAMENTO_DB, status: 'APROVADO' })
+    db.pagamento.updateMany.mockResolvedValue({ count: 1 })
     db.fatura.findUnique.mockResolvedValue(FATURA_DB)
-    db.fatura.update.mockResolvedValue({ ...FATURA_DB, status: 'PAGA', dataPagamento: new Date() })
-    db.ledgerEntry.create.mockResolvedValue({ id: 'cledger000000001' })
+    db.fatura.updateMany.mockResolvedValue({ count: 1 })
+    db.ledgerEntry.upsert.mockResolvedValue({ id: 'cledger000000001' })
 
     const res = await app.inject({
       method: 'POST',
@@ -264,22 +266,20 @@ describe('POST /pagamentos/webhook — processar pagamento', () => {
       },
     })
 
-    // Webhook always responds 200 immediately (async processing)
+    // Processa antes do 200: falha viraria 500 e o MP retentaria.
     expect(res.statusCode).toBe(200)
     expect(res.json().success).toBe(true)
 
-    // Allow setImmediate to run the async processing
-    await new Promise(resolve => setImmediate(resolve))
-
-    expect(db.pagamento.update).toHaveBeenCalledWith(
+    expect(db.pagamento.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ status: 'APROVADO' }) })
     )
-    expect(db.fatura.update).toHaveBeenCalledWith(
+    expect(db.fatura.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ status: 'PAGA' }) })
     )
-    expect(db.ledgerEntry.create).toHaveBeenCalledWith(
+    expect(db.ledgerEntry.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({
+        where: { referencia: `fatura:${FATURA_ID}` },
+        create: expect.objectContaining({
           tipo: 'CREDITO',
           valor: 90000,
           designerId: DESIGNER.id,
@@ -293,6 +293,9 @@ describe('POST /pagamentos/webhook — processar pagamento', () => {
     // P2002: unique constraint violation on externalId → already processed
     const p2002 = Object.assign(new Error('Unique constraint failed'), { code: 'P2002' })
     db.webhookLog.create.mockRejectedValue(p2002)
+    db.webhookLog.findUnique.mockResolvedValue({
+      externalId: 'webhook-req-001', status: 'PROCESSADO', tentativas: 0, criadoEm: new Date(),
+    })
 
     const res = await app.inject({
       method: 'POST',
@@ -306,8 +309,7 @@ describe('POST /pagamentos/webhook — processar pagamento', () => {
     })
 
     expect(res.statusCode).toBe(200)
-    await new Promise(resolve => setImmediate(resolve))
-    expect(db.pagamento.update).not.toHaveBeenCalled()
-    expect(db.ledgerEntry.create).not.toHaveBeenCalled()
+    expect(db.pagamento.updateMany).not.toHaveBeenCalled()
+    expect(db.ledgerEntry.upsert).not.toHaveBeenCalled()
   })
 })

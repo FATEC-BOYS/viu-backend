@@ -56,13 +56,13 @@ const strongPasswordSchema = z
  * que não existe.
  */
 export const ResolverClienteRequestSchema = z.object({
-  email: z.string().email('Email inválido'),
+  email: z.string().trim().toLowerCase().email('Email inválido'),
   nome: z.string().min(2, 'Nome deve ter pelo menos 2 caracteres'),
   telefone: z.string().optional(),
 });
 
 export const CreateUsuarioRequestSchema = z.object({
-  email: z.string().email('Email inválido'),
+  email: z.string().trim().toLowerCase().email('Email inválido'),
   senha: strongPasswordSchema,
   nome: z.string().min(2, 'Nome deve ter pelo menos 2 caracteres'),
   telefone: z.string().optional(),
@@ -83,7 +83,7 @@ export const CreateUsuarioRequestSchema = z.object({
 });
 
 export const UpdateUsuarioRequestSchema = z.object({
-  email: z.string().email('Email inválido').optional(),
+  email: z.string().trim().toLowerCase().email('Email inválido').optional(),
   nome: z.string().min(2, 'Nome deve ter pelo menos 2 caracteres').optional(),
   telefone: z.string().optional(),
   avatar: z.string().optional(),
@@ -93,12 +93,12 @@ export const UpdateUsuarioRequestSchema = z.object({
 });
 
 export const LoginRequestSchema = z.object({
-  email: z.string().email('Email inválido'),
+  email: z.string().trim().toLowerCase().email('Email inválido'),
   senha: z.string().min(1, 'Senha é obrigatória'),
 });
 
 export const ForgotPasswordRequestSchema = z.object({
-  email: z.string().email('Email inválido'),
+  email: z.string().trim().toLowerCase().email('Email inválido'),
 });
 
 export const ResetPasswordRequestSchema = z.object({
@@ -107,7 +107,7 @@ export const ResetPasswordRequestSchema = z.object({
 });
 
 export const ResendVerificationSchema = z.object({
-  email: z.string().email('Email inválido'),
+  email: z.string().trim().toLowerCase().email('Email inválido'),
 });
 
 export const RefreshTokenSchema = z.object({
@@ -115,8 +115,11 @@ export const RefreshTokenSchema = z.object({
 });
 
 export const TwoFactorLoginSchema = z.object({
-  userId: z.string().min(1, 'userId é obrigatório'),
-  code: z.string().min(6).max(10),
+  // O desafio assinado emitido pelo login com senha é a credencial; userId
+  // sozinho não prova nada e não é mais aceito como substituto.
+  desafio2FA: z.string().min(1, 'desafio2FA é obrigatório'),
+  userId: z.string().min(1).optional(),
+  code: z.string().trim().min(6).max(10),
 });
 
 // ===== SCHEMAS DE PROJETO =====
@@ -265,11 +268,9 @@ export const DisableTwoFactorRequestSchema = z.object({
 });
 
 export const VerifyTwoFactorCodeRequestSchema = z.object({
-  userId: z.string().cuid('ID do usuário inválido'),
-  code: z.string()
-    .min(6, 'Código deve ter pelo menos 6 caracteres')
-    .max(10, 'Código deve ter no máximo 10 caracteres')
-    .regex(/^[A-Za-z0-9]+$/, 'Código deve conter apenas letras e números'),
+  desafio2FA: z.string().min(1, 'desafio2FA é obrigatório'),
+  // Hífen liberado: código de backup é XXXX-XXXX e a regex antiga o recusava.
+  code: z.string().trim().min(6).max(10).regex(/^[A-Za-z0-9-]+$/, 'Código inválido'),
 });
 
 export const RegenerateBackupCodesRequestSchema = z.object({
@@ -398,6 +399,9 @@ export const PagarFaturaPixSchema = z.object({
 export const SolicitarSaqueSchema = z.object({
   chavePixId: z.string().min(1, 'chavePixId é obrigatório'),
   valor: z.number().int('Valor deve ser inteiro em centavos').positive('Valor deve ser positivo'),
+  // Gerada pelo cliente por tentativa de saque (uuid): duplo clique e retry
+  // de rede devolvem o mesmo saque em vez de criar outro.
+  chaveIdempotencia: z.string().min(8).max(128).optional(),
 })
 
 /*

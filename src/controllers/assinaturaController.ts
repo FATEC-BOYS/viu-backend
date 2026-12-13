@@ -3,7 +3,7 @@ import {
   getMinhaAssinatura,
   criarAssinatura,
   cancelarAssinatura,
-  handleWebhookAssinatura,
+  processarWebhookAssinatura,
 } from '../services/assinaturaService.js'
 import { validateMpWebhookSignature } from '../services/mercadoPagoService.js'
 import { erroInterno } from '../utils/erroInterno.js'
@@ -78,7 +78,8 @@ export async function webhookAssinaturaHandler(
     }
 
     if (body?.data?.id) {
-      await handleWebhookAssinatura(String(body.data.id))
+      const externalId = xRequestId || `mp-preapproval-${dataId}`
+      await processarWebhookAssinatura(externalId, String(body.data.id), body)
     }
 
     reply.status(200).send({ success: true })

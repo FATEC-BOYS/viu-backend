@@ -10,22 +10,19 @@ para que alguém novo entenda o problema sem ler o histórico de PRs.
 
 ## 🔴 Crítico
 
-### Revisão de autorização (IDOR) — cobertura parcial
-**Risco:** troca de IDs em rotas que recebem `:id` pode expor recursos de outro tenant.
+### Segredo TOTP em repouso sem criptografia
+**Risco:** `Usuario.twoFactorSecret` fica em texto puro no banco — é o que a
+verificação TOTP exige (precisa do segredo, não de um hash dele). Quem ler a
+tabela (backup vazado, acesso de leitura indevido) clona o segundo fator de
+todo mundo com 2FA.
 
-Já coberto por teste (`tests/middleware/idor.test.ts`): `requireProjectAccess` resolvendo
-`projetoId` a partir de feedback, e os aceites contratuais (`listarAceitesProjeto`,
-`registrarAceite`), incluindo o bypass de ADMIN.
-
-Falta auditar, com dois tenants de teste e tentativa cruzada:
-- `GET/PUT/DELETE /artes/:id`
-- `POST /aprovacoes` — verifica se `arteId` pertence ao projeto do caller?
-- `GET /faturas/:id`, `POST /faturas/:id/pagar/pix`
-- `GET /saques/:id`, `GET /ledger/:designerId`
-- `GET /preview/:token` — público, mas o que o payload devolve pode vazar info do projeto
-- `GET /equipes/:id` — protegido por `isMembro`, revisar casos de borda
-
-Usar `requireProjectAccess` como referência de padrão correto.
+**Por que não foi fechado na auditoria de 2026-12-13:** não existe chave de
+criptografia configurável no ambiente hoje, e inventar uma derivada do
+`JWT_SECRET` ou fixa no código seria teatro — quem tem o banco geralmente tem
+o ambiente junto. Fechar de verdade exige uma chave fora do banco
+(`TOTP_ENCRYPTION_KEY` via secret manager/KMS), AES-256-GCM com IV por linha
+e migração que cifre os segredos existentes sem derrubar quem já tem 2FA.
+Códigos de backup já são hasheados (bcrypt) e o consumo é atômico.
 
 ---
 
@@ -178,8 +175,22 @@ alguém voltou a implementar o que já existia.
 - **Convites de equipe**: `EquipeConvite`, mesmo desenho, com papel proposto.
 - **Máquina de estados**: `src/utils/stateMachine.ts` com as transições válidas de projeto,
   arte e fatura, validadas no service antes de qualquer `update`.
-- **Webhooks do Mercado Pago**: assinatura HMAC-SHA256 conferida
-  (`src/services/mercadoPagoService.ts`) e `WebhookLog` garantindo idempotência.
+- **Webhooks do Mercado Pago**: assinatura HMAC-SHA256 conferida em tempo
+  constante e com frescor do `ts` (`src/services/mercadoPagoService.ts`);
+  processamento antes do 200 com reprocessamento de evento em ERRO
+  (`src/services/webhookLogService.ts`), CAS na confirmação de
+  pagamento/assinatura, valor/moeda conferidos contra a cobrança e
+  `LedgerEntry.referencia` única (auditoria 2026-12-13).
+- **IDOR (revisão de autorização)**: tentativa cruzada entre dois tenants
+  coberta para artes, aprovações, faturas/pagar pix, ledger, equipes e
+  payload do preview público (`tests/security/idor-restante.test.ts`,
+  `tests/security/idor-two-tenants.test.ts`). Vazamentos fechados: preview
+  devolvia ids internos e chave crua do bucket; dono de equipe sem linha de
+  membro era trancado fora. `GET /saques/:id` não existe — saque individual
+  só sai em listagem escopada.
+- **Sessão sem token cru no banco**: `sessoes.token_hash`/`refresh_token_hash`
+  guardam SHA-256; a migração hasheia as sessões vivas sem deslogar ninguém.
+  `authenticate` relê tipo/ativo do usuário a cada requisição.
 - **Ledger financeiro**: `LedgerEntry` como fonte da verdade do saldo, com estorno
   referenciado e idempotência no pagamento por Pix.
 - **Auditoria**: `AuditLog` + `src/middleware/auditLogMiddleware.ts`.
@@ -197,7 +208,7 @@ alguém voltou a implementar o que já existia.
 
 ---
 
-*Última atualização: 2026-08-21*
+*Última atualização: 2026-12-13*
 
 ---
 

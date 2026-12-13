@@ -242,8 +242,8 @@ export async function loginUsuario(request: FastifyRequest, reply: FastifyReply)
     // exatamente o que sair do localStorage veio resolver.
     reply.send({ message: 'Login realizado com sucesso', data: { usuario }, success: true })
   } catch (error: any) {
-    if (error.message.includes('Email ou senha inválidos') || error.message.includes('inativo')) {
-      reply.status(401).send({ message: error.message, success: false })
+    if (error?.codigo === 'CREDENCIAIS_INVALIDAS' || error?.codigo === 'CONTA_SEM_SENHA') {
+      reply.status(401).send({ message: error.message, codigo: error.codigo, success: false })
       return
     }
     // Sem este log, um 500 aqui vira "Erro no login" na tela e mais nada em

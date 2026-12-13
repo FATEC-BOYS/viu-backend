@@ -3,6 +3,8 @@ import { Resend } from 'resend'
 import { prisma } from '../database/client.js'
 import { env } from '../config/env.js'
 import { criarTokenDeRecusa } from './recusaCadastroService.js'
+import { escapeHtml, semQuebraDeLinha } from '../utils/html.js'
+import { buscarUsuarioPorEmail } from './usuarioService.js'
 
 const resend = env.RESEND_API_KEY ? new Resend(env.RESEND_API_KEY) : null
 
@@ -95,17 +97,17 @@ export async function sendAvisoDeContaCriadaPorTerceiro(
   await resend.emails.send({
     from: env.EMAIL_FROM,
     to: email,
-    subject: `${quemAdicionou.nome} cadastrou você no VIU`,
+    subject: `${semQuebraDeLinha(quemAdicionou.nome)} cadastrou você no VIU`,
     html: `
       <p>Olá,</p>
       <p>
-        <strong>${quemAdicionou.nome}</strong> (${quemAdicionou.email}) cadastrou você
+        <strong>${escapeHtml(quemAdicionou.nome)}</strong> (${escapeHtml(quemAdicionou.email)}) cadastrou você
         como cliente no VIU — a ferramenta onde ele envia as artes para você aprovar.
       </p>
       <p>Você ainda não tem senha. Para acessar:</p>
       <p><a href="${link}">Confirmar meu e-mail</a> e depois <a href="${definirSenha}">definir minha senha</a>.</p>
       <p>
-        Não conhece ${quemAdicionou.nome} ou não quer essa conta?
+        Não conhece ${escapeHtml(quemAdicionou.nome)} ou não quer essa conta?
         <a href="${naoFuiEu}">Não fui eu — remover meus dados</a>.
         O link vale por 7 dias.
       </p>
@@ -143,13 +145,12 @@ export async function verifyEmail(rawToken: string): Promise<void> {
 }
 
 export async function resendVerificationEmail(email: string): Promise<void> {
-  const usuario = await prisma.usuario.findUnique({
-    where: { email },
-    select: { id: true, emailVerificado: true },
+  const usuario = await buscarUsuarioPorEmail(email, {
+    id: true, emailVerificado: true, email: true,
   })
 
   // Sempre retorna sem revelar se o email existe
   if (!usuario || usuario.emailVerificado) return
 
-  await sendVerificationEmail(usuario.id, email)
+  await sendVerificationEmail(usuario.id, usuario.email)
 }

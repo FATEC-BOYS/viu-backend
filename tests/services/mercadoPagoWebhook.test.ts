@@ -33,14 +33,20 @@ it('recusa quando não há segredo configurado', () => {
 
 it('aceita assinatura válida', () => {
   envFalso.MP_WEBHOOK_SECRET = 'segredo'
-  const ts = '1788900000'
+  const ts = String(Math.floor(Date.now() / 1000))
   expect(validateMpWebhookSignature(`ts=${ts},v1=${assinar('segredo', ts)}`, REQ, ID)).toBe(true)
 })
 
 it('recusa assinatura de outro segredo', () => {
   envFalso.MP_WEBHOOK_SECRET = 'segredo'
-  const ts = '1788900000'
+  const ts = String(Math.floor(Date.now() / 1000))
   expect(validateMpWebhookSignature(`ts=${ts},v1=${assinar('outro', ts)}`, REQ, ID)).toBe(false)
+})
+
+it('recusa assinatura válida mas velha (replay)', () => {
+  envFalso.MP_WEBHOOK_SECRET = 'segredo'
+  const ts = String(Math.floor(Date.now() / 1000) - 3600)
+  expect(validateMpWebhookSignature(`ts=${ts},v1=${assinar('segredo', ts)}`, REQ, ID)).toBe(false)
 })
 
 it('recusa header malformado', () => {

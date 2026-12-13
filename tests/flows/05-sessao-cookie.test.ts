@@ -26,6 +26,7 @@ import prisma from '../../src/database/client.js'
 import { assinarAvatar } from '../../src/utils/storage.js'
 import { buildServer } from '../../src/index.js'
 import { makeToken, DESIGNER, ORIGIN } from '../helpers/token.js'
+import { hashTokenDeSessao } from '../../src/utils/tokenHash.js'
 
 const db = prisma as any
 
@@ -131,7 +132,7 @@ describe('sessão por cookie HttpOnly', () => {
       usuarioId: DESIGNER.id,
       usuario: { ...USUARIO_DB },
     })
-    db.sessao.update.mockResolvedValue({})
+    db.sessao.updateMany.mockResolvedValue({ count: 1 })
     db.sessao.create.mockResolvedValue({})
 
     const res = await app.inject({
@@ -145,7 +146,7 @@ describe('sessão por cookie HttpOnly', () => {
     expect(res.json().data.token).toBeUndefined()
     expect(pegarCookie(res, 'viu_token')?.httpOnly).toBe(true)
     // Sessão anterior é desativada e uma nova é criada — o refresh rotaciona.
-    expect(db.sessao.update).toHaveBeenCalled()
+    expect(db.sessao.updateMany).toHaveBeenCalled()
     expect(db.sessao.create).toHaveBeenCalled()
   })
 
@@ -168,7 +169,7 @@ describe('sessão por cookie HttpOnly', () => {
       usuarioId: DESIGNER.id,
       usuario: { ...USUARIO_DB },
     })
-    db.sessao.update.mockResolvedValue({})
+    db.sessao.updateMany.mockResolvedValue({ count: 1 })
     db.sessao.create.mockResolvedValue({})
 
     const res = await app.inject({
@@ -226,7 +227,7 @@ describe('sessão por cookie HttpOnly', () => {
     expect(res.headers['retry-after']).toBe('3')
     expect(res.body).not.toContain('database connection')
     expect(res.cookies).toHaveLength(0)
-    expect(db.sessao.update).not.toHaveBeenCalled()
+    expect(db.sessao.updateMany).not.toHaveBeenCalled()
   })
 
   it('falha ao assinar avatar preserva a sessão anterior para nova tentativa', async () => {
@@ -241,7 +242,7 @@ describe('sessão por cookie HttpOnly', () => {
     expect(res.statusCode).toBe(503)
     expect(res.cookies).toHaveLength(0)
     expect(db.$transaction).not.toHaveBeenCalled()
-    expect(db.sessao.update).not.toHaveBeenCalled()
+    expect(db.sessao.updateMany).not.toHaveBeenCalled()
 
     const recuperada = await app.inject({
       method: 'POST', url: '/auth/refresh', headers: { ...ORIGIN },
@@ -298,7 +299,10 @@ describe('sessão por cookie HttpOnly', () => {
 
     expect(res.statusCode).toBe(200)
     expect(db.sessao.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { token }, data: { ativo: false } }),
+      expect.objectContaining({
+        where: { OR: [{ tokenHash: { in: [hashTokenDeSessao(token)] } }] },
+        data: { ativo: false },
+      }),
     )
     expect(pegarCookie(res, 'viu_token')?.value).toBe('')
   })

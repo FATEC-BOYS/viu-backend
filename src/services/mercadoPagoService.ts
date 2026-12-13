@@ -1,5 +1,5 @@
 import { MercadoPagoConfig, Payment, PaymentRefund, PreApproval } from 'mercadopago'
-import { createHmac } from 'crypto'
+import { createHmac, timingSafeEqual } from 'crypto'
 import { env } from '../config/env.js'
 
 const client = new MercadoPagoConfig({
@@ -49,7 +49,26 @@ export function validateMpWebhookSignature(
   const v1 = parts['v1']
   if (!ts || !v1) return false
 
+  /*
+   * Frescor do ts: assinatura válida capturada não pode ser reapresentada
+   * semanas depois. A retentativa legítima do MP assina de novo com ts novo,
+   * então janela de 10 minutos não atrapalha retry — só replay. ts vem em
+   * segundos; aceita milissegundos por defesa.
+   */
+  const tsNumero = Number(ts)
+  if (!Number.isFinite(tsNumero) || tsNumero <= 0) return false
+  const tsMs = tsNumero > 1e12 ? tsNumero : tsNumero * 1000
+  if (Math.abs(Date.now() - tsMs) > 10 * 60 * 1000) return false
+
   const manifest = `id:${dataId};request-id:${xRequestId};ts:${ts};`
-  const hash = createHmac('sha256', env.MP_WEBHOOK_SECRET).update(manifest).digest('hex')
-  return hash === v1
+  const esperado = createHmac('sha256', env.MP_WEBHOOK_SECRET).update(manifest).digest()
+  let fornecido: Buffer
+  try {
+    fornecido = Buffer.from(v1, 'hex')
+  } catch {
+    return false
+  }
+  // Comparação em tempo constante: `===` vaza quantos caracteres iniciais
+  // estavam certos para quem mede o tempo de resposta.
+  return fornecido.length === esperado.length && timingSafeEqual(fornecido, esperado)
 }

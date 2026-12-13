@@ -210,9 +210,26 @@ export class LinkService {
       data: { acessos: { increment: 1 } },
     }).catch(() => {})
 
+    /*
+     * Select explícito, nunca a linha inteira: esta é a rota pública do link
+     * encaminhável. O spread anterior devolvia autorId, projetoId e a chave
+     * crua do bucket da arte, e nos feedbacks autorId/arteId/audioGerado —
+     * ids internos e caminhos de storage para quem só tinha o link.
+     */
     const arte = await prisma.arte.findUnique({
       where: { id: link.arteId! },
-      include: {
+      select: {
+        id: true,
+        nome: true,
+        descricao: true,
+        arquivo: true,
+        tipo: true,
+        tamanho: true,
+        versao: true,
+        status: true,
+        projetoId: true,
+        criadoEm: true,
+        atualizadoEm: true,
         projeto: { select: { id: true, nome: true } },
         autor: { select: { nome: true } },
       },
@@ -224,11 +241,35 @@ export class LinkService {
     const feedbacks = await prisma.feedback.findMany({
       where: { arteId: arte.id, publico: true },
       orderBy: { criadoEm: 'desc' },
-      include: { autor: { select: { nome: true } } },
+      select: {
+        id: true,
+        conteudo: true,
+        tipo: true,
+        versaoNumero: true,
+        arquivo: true,
+        posicaoX: true,
+        posicaoY: true,
+        transcricao: true,
+        parentId: true,
+        resolvidoEm: true,
+        criadoEm: true,
+        autor: { select: { nome: true } },
+      },
     })
 
     const feedbacksComUrl = await Promise.all(
-      feedbacks.map((fb: any) => assinarAudioDeFeedback(fb)),
+      feedbacks.map(async (fb: any) => {
+        const {
+          arquivo,
+          autorId: _autorId,
+          arteId: _arteId,
+          audioGerado: _audioGerado,
+          publico: _publico,
+          resolvidoPor: _resolvidoPor,
+          ...resto
+        } = await assinarAudioDeFeedback(fb)
+        return resto
+      }),
     )
 
     // `previewUrl` é o nome que o frontend lê para a imagem da arte — mesma
@@ -254,7 +295,11 @@ export class LinkService {
     return {
       somenteLeitura: link.somenteLeitura,
       acessos: link.acessos + 1,
-      arte: { ...arte, arquivo_url, previewUrl: arquivo_url },
+      // Sem `arquivo` cru: quem abre o link usa a URL assinada.
+      arte: (() => {
+        const { arquivo, autorId: _autorId, ...resto } = arte as any
+        return { ...resto, arquivo_url, previewUrl: arquivo_url }
+      })(),
       licenca,
       feedbacks: feedbacksComUrl,
     }
