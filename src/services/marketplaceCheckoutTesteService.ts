@@ -28,7 +28,11 @@ async function mp(path: string, access: string, body?: unknown) {
     ...(body ? { body: JSON.stringify(body) } : {}),
   })
   if (!resposta.ok) throw new Error('Mercado Pago recusou a operação de teste.')
-  return resposta.json()
+  const resultado: unknown = await resposta.json()
+  if (!resultado || typeof resultado !== 'object' || Array.isArray(resultado)) {
+    throw new Error('Resposta inválida do Mercado Pago no ambiente de teste.')
+  }
+  return resultado as Record<string, unknown>
 }
 
 async function acessoVendedor(designerId: string) {
