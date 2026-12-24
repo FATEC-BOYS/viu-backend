@@ -7,6 +7,7 @@ import {
 } from '../services/assinaturaService.js'
 import { validateMpWebhookSignature } from '../services/mercadoPagoService.js'
 import { erroInterno } from '../utils/erroInterno.js'
+import { processarWebhookComDedup, WebhookIgnoradoError } from '../services/webhookLogService.js'
 
 export async function getMinhaAssinaturaHandler(
   request: FastifyRequest,
@@ -72,19 +73,51 @@ export async function webhookAssinaturaHandler(
   reply: FastifyReply,
 ): Promise<void> {
   try {
-    const body = request.body as any
-    const xSignature = (request.headers['x-signature'] as string) ?? ''
-    const xRequestId = (request.headers['x-request-id'] as string) ?? ''
-    const dataId = body?.data?.id ?? body?.id ?? ''
+    const body = request.body as {
+      type?: unknown
+      data?: { id?: unknown }
+    } | null
+    const xSignature = request.headers['x-signature']
+    const xRequestId = request.headers['x-request-id']
+    const rawId = body?.data?.id
+    const dataId = typeof rawId === 'string' || (typeof rawId === 'number' && Number.isSafeInteger(rawId))
+      ? String(rawId)
+      : ''
 
-    if (!validateMpWebhookSignature(xSignature, xRequestId, dataId)) {
+    // O ID do evento e o tipo não substituem o ID do recurso assinado.
+    // Exigir request-id evita deduplicar atualizações diferentes pelo mesmo
+    // recurso. A assinatura continua validada antes de qualquer operação.
+    if (typeof xSignature !== 'string' || typeof xRequestId !== 'string' || !xRequestId || !dataId ||
+      !validateMpWebhookSignature(xSignature, xRequestId, dataId)) {
       reply.status(401).send({ message: 'Assinatura inválida', success: false })
       return
     }
 
-    if (body?.data?.id) {
-      const externalId = xRequestId || `mp-preapproval-${dataId}`
-      await processarWebhookAssinatura(externalId, String(body.data.id), body)
+    if (typeof body?.type !== 'string' || !body.type) {
+      reply.status(400).send({ message: 'Tipo de notificação inválido', success: false })
+      return
+    }
+
+    switch (body.type) {
+      case 'subscription_preapproval':
+      case 'preapproval':
+        await processarWebhookAssinatura(xRequestId, dataId, body)
+        break
+      case 'subscription_preapproval_plan':
+        // O VIU cria assinaturas sem plano associado no Mercado Pago.
+        // Notificações do catálogo do gateway não alteram os planos locais.
+        await processarWebhookComDedup(xRequestId, body.type, body, async () => {
+          throw new WebhookIgnoradoError('Plano externo não sincronizado com o catálogo do VIU')
+        })
+        break
+      default:
+        // Uma cobrança recorrente (subscription_authorized_payment) usa
+        // /authorized_payments/{id}, não /preapproval/{id}. Enquanto não há
+        // reconciliação própria, mantenha o evento em ERRO para retentativa.
+        // Nunca confirme processamento de dinheiro que não foi conciliado.
+        await processarWebhookComDedup(xRequestId, body.type, body, async () => {
+          throw new Error(`Tópico ${body.type} sem tratamento nesta rota`)
+        })
     }
 
     reply.status(200).send({ success: true })
