@@ -135,6 +135,20 @@ const envSchema = z.object({
   // Sem DSN o SDK não sobe — error tracking é opt-in por ambiente.
   SENTRY_DSN: z.string().optional(),
   EMAIL_FROM: z.string().default('VIU <noreply@viu.app>'),
+  /**
+   * Caixa da ADM que recebe "Novo cadastro no VIU ♡" a cada conta criada.
+   *
+   * Opcional de propósito: sem a variável a feature fica desligada e o
+   * cadastro segue igual. String vazia conta como ausente — é o que um
+   * `.env` copiado do exemplo produz, e derrubar o boot por isso seria
+   * punir quem só ainda não ligou o aviso. Valor preenchido precisa ser
+   * e-mail válido, senão o aviso iria para o nada em silêncio.
+   * Depende do Resend entregando (RESEND_API_KEY + domínio verificado).
+   */
+  ADMIN_NOTIFICATION_EMAIL: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().trim().email().optional(),
+  ),
   // Cloudflare R2
   R2_ENDPOINT: z.string().min(1, 'R2_ENDPOINT é obrigatório'),
   R2_ACCESS_KEY_ID: z.string().min(1, 'R2_ACCESS_KEY_ID é obrigatório'),
