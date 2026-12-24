@@ -28,11 +28,18 @@
  */
 export class RecusaDeRegra extends Error {
   /** Lido por `erroInterno` e pelo handler global do Fastify. */
-  readonly statusCode = 409
+  readonly statusCode: number
 
-  constructor(message: string) {
+  /*
+   * 409 é o padrão: o pedido faz sentido, mas conflita com o estado atual.
+   * 400 cabe quando o pedido em si usa um caminho que não existe para aquilo
+   * — mudar o status da arte pela edição de metadados, por exemplo: não é o
+   * estado que impede, é que aquele campo não se escreve por ali, nunca.
+   */
+  constructor(message: string, statusCode = 409) {
     super(message)
     this.name = 'RecusaDeRegra'
+    this.statusCode = statusCode
   }
 }
 

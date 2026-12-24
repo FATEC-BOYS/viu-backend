@@ -8,8 +8,28 @@
  */
 
 import prisma from '../database/client.js'
-import { assertValidTransition, ARTE_TRANSITIONS } from '../utils/stateMachine.js'
+import { RecusaDeRegra } from '../utils/recusaDeRegra.js'
 import { PROJETO_ACCESS_SELECT, assertAcessoAoProjeto } from '../utils/projectAccess.js'
+
+/*
+ * O status da arte não é metadado editável.
+ *
+ * Quem aprova ou recusa é o cliente, pelo fluxo de aprovação
+ * (`aprovacaoService`, que só aceita o cliente do projeto / aprovador
+ * original e carimba a decisão). Antes, `updateArte` aceitava `status` de
+ * qualquer participante e só conferia se a transição existia na máquina de
+ * estados — EM_ANALISE → APROVADO existe, então o designer aprovava a
+ * própria arte sem o cliente decidir nada. O controller até filtrava o
+ * campo, mas a autoridade final é este service (ver `updateArte`): um
+ * chamador novo que repassasse o body reabria o buraco sem tocar na rota.
+ *
+ * Recusar, e não ignorar em silêncio: quem mandou `status` achando que
+ * decidiu precisa saber que não decidiu. Status igual ao atual não é
+ * mudança nenhuma — cliente que devolve o objeto inteiro continua editando
+ * nome/descrição sem tropeçar.
+ */
+const STATUS_SO_PELA_APROVACAO =
+  'O status da arte não pode ser alterado por aqui: quem aprova ou recusa é o cliente, pelo fluxo de aprovação.'
 
 export interface ListArtesParams {
   page?: number
@@ -268,7 +288,13 @@ export class ArteService {
     if (!autor) {
       throw new Error('Autor não encontrado')
     }
-    const arte = await prisma.arte.create({ data })
+    // Arte nasce em análise (default do banco). Nascer APROVADO seria o
+    // mesmo desvio da edição, só que na criação — ver STATUS_SO_PELA_APROVACAO.
+    const { status, ...dados } = data
+    if (status !== undefined && status !== 'EM_ANALISE') {
+      throw new RecusaDeRegra(STATUS_SO_PELA_APROVACAO, 400)
+    }
+    const arte = await prisma.arte.create({ data: dados })
     return arte
   }
 
@@ -292,11 +318,24 @@ export class ArteService {
     }
     assertAcessoAoProjeto(existingArte.projeto, requesterId, isAdmin)
 
-    if (updateData.status && updateData.status !== existingArte.status) {
-      assertValidTransition('Arte', ARTE_TRANSITIONS, existingArte.status, updateData.status)
+    // Vale para designer, cliente e admin: decisão é no fluxo de aprovação,
+    // não na edição. Ver STATUS_SO_PELA_APROVACAO.
+    if (updateData.status !== undefined && updateData.status !== existingArte.status) {
+      throw new RecusaDeRegra(STATUS_SO_PELA_APROVACAO, 400)
     }
 
-    const arte = await prisma.arte.update({ where: { id }, data: updateData })
+    /*
+     * Só nome e descrição são editáveis por aqui — a mesma lista do
+     * controller, repetida de propósito: este service é a autoridade final,
+     * e repassar `updateData` inteiro ao Prisma deixava qualquer chamador
+     * escrever `versao`, `projetoId`, `autorId` e o resto da linha.
+     */
+    const dados: Record<string, any> = {}
+    for (const campo of ['nome', 'descricao'] as const) {
+      if (updateData[campo] !== undefined) dados[campo] = updateData[campo]
+    }
+
+    const arte = await prisma.arte.update({ where: { id }, data: dados })
     return arte
   }
 
