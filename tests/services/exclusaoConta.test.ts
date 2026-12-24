@@ -78,7 +78,9 @@ describe('excluir a conta', () => {
     await service.deactivateUsuario(ID)
 
     expect(db.$transaction).toHaveBeenCalledTimes(1)
-    expect(db.$transaction.mock.calls[0][0]).toHaveLength(2)
+    expect(db.$transaction.mock.calls[0][0]).toHaveLength(4)
+    expect(db.mercadoPagoOAuthEstado.deleteMany).toHaveBeenCalledWith({ where: { usuarioId: ID } })
+    expect(db.mercadoPagoVinculo.deleteMany).toHaveBeenCalledWith({ where: { usuarioId: ID } })
     expect(db.sessao.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { usuarioId: ID, ativo: true },

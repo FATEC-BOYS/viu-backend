@@ -107,6 +107,8 @@ model Usuario {
   equipeConvitesEnviados  EquipeConvite[] @relation("EquipeConviteConvidadoPor")
 
   ledgerEntries LedgerEntry[] @relation("LedgerDesigner")
+  mercadoPagoVinculo MercadoPagoVinculo?
+  mercadoPagoOAuthEstado MercadoPagoOAuthEstado?
 
   vinculosComoDesigner VinculoCliente[] @relation("VinculosComoDesigner")
   vinculosComoCliente  VinculoCliente[] @relation("VinculosComoCliente")
@@ -1103,4 +1105,33 @@ model AceiteTermos {
   @@unique([usuarioId, versao])
   @@index([usuarioId])
   @@map("aceites_termos")
+}
+
+/// O vendedor autoriza o próprio recebimento. Tokens nunca integram o DTO do usuário.
+model MercadoPagoVinculo {
+  usuarioId          String   @id
+  usuario            Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  mpUserId           String   @unique
+  accessTokenCifrado String
+  refreshTokenCifrado String
+  escopo             String
+  modoTeste          Boolean
+  expiraEm           DateTime
+  criadoEm           DateTime @default(now())
+  atualizadoEm       DateTime @updatedAt
+
+  @@map("mercado_pago_vinculos")
+}
+
+/// Uma tentativa OAuth por usuário; estado de uso único e validade curta.
+model MercadoPagoOAuthEstado {
+  usuarioId           String   @id
+  usuario             Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  stateHash           String   @unique
+  verificadorCifrado  String
+  expiraEm            DateTime
+  criadoEm            DateTime @default(now())
+
+  @@index([expiraEm])
+  @@map("mercado_pago_oauth_estados")
 }
