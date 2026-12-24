@@ -338,8 +338,7 @@ export async function uploadAvatar(request: FastifyRequest, reply: FastifyReply)
       success: true,
     })
   } catch (erro) {
-    request.log.error({ err: erro }, 'Erro ao fazer upload do avatar')
-    reply.status(500).send({ message: 'Erro ao fazer upload do avatar', success: false })
+    erroInterno(request, reply, erro, 'Erro ao fazer upload do avatar')
   }
 }
 

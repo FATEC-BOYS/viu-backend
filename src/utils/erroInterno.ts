@@ -45,6 +45,26 @@ export function erroInterno(
     return
   }
 
+  /*
+   * O arquivo não chegou ao armazenamento (R2 fora, credencial errada,
+   * bucket trocado) é indisponibilidade, não erro do arquivo de quem
+   * enviou. Só a criação de arte separava este caso; nova versão, avatar e
+   * áudio de feedback caíam no 500 genérico e a pessoa não sabia se devia
+   * trocar o arquivo ou só tentar de novo. 503 com código, aqui no funil,
+   * vale para todo upload de uma vez. A causa continua só no log.
+   */
+  if ((erro as { codigo?: unknown } | null)?.codigo === 'ARMAZENAMENTO_INDISPONIVEL') {
+    request.log.error({ err: erro }, mensagem)
+    reply.status(503).send({
+      message:
+        'O arquivo não chegou ao armazenamento. Tente de novo em instantes — ' +
+        'se continuar, o problema é nosso, não do seu arquivo.',
+      codigo: 'ARMAZENAMENTO_INDISPONIVEL',
+      success: false,
+    })
+    return
+  }
+
   request.log.error({ err: erro }, mensagem)
   reply.status(500).send({ message: mensagem, success: false })
 }
