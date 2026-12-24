@@ -29,6 +29,7 @@ beforeEach(() => {
   Object.assign(env, {
     MP_MARKETPLACE_OAUTH_ATIVO: true,
     MP_MARKETPLACE_MODO_TESTE: true,
+    MP_MARKETPLACE_TEST_SELLER_ID: '',
     MP_MARKETPLACE_CLIENT_ID: '123456',
     MP_MARKETPLACE_CLIENT_SECRET: 'credencial-ficticia',
     MP_MARKETPLACE_REDIRECT_URI: 'https://api.example.test/marketplace/mercado-pago/callback',
@@ -189,6 +190,49 @@ describe('OAuth Mercado Pago em ambiente de teste', () => {
     fakeFetch.mockResolvedValue(new Response(JSON.stringify({ ...token, scope: 'read segredo-ficticio' })))
     const erro = await concluirMarketplace(ID, state, 'codigo').catch(e => e)
     expect(diagnosticoOAuthMarketplace(erro)).toEqual({ oauthMotivo: 'escopo_insuficiente', permissoes: { write: false, offlineAccess: false, readOuPayments: true } })
+    expect(db.mercadoPagoVinculo.create).not.toHaveBeenCalled()
+  })
+
+  it.each([undefined, null, 'false', 0, '0'])('admite modo compatível %s exclusivamente para o ID de teste confirmado', async (live_mode) => {
+    env.MP_MARKETPLACE_TEST_SELLER_ID = '12345'
+    const { state } = await preparar()
+    fakeFetch.mockResolvedValue(new Response(JSON.stringify({ ...token, live_mode })))
+    await expect(concluirMarketplace(ID, state, 'codigo')).resolves.toBe('conectado')
+    expect(db.mercadoPagoVinculo.create.mock.calls[0][0].data.modoTeste).toBe(true)
+  })
+
+  it('recusa resposta sem live_mode se nenhum vendedor de teste foi autorizado', async () => {
+    const { state } = await preparar()
+    fakeFetch.mockResolvedValue(new Response(JSON.stringify({ ...token, live_mode: undefined })))
+    const erro = await concluirMarketplace(ID, state, 'codigo').catch(e => e)
+    expect(diagnosticoOAuthMarketplace(erro)).toEqual({ oauthMotivo: 'modo_teste_indeterminado', tipoModo: 'ausente' })
+    expect(db.mercadoPagoVinculo.create).not.toHaveBeenCalled()
+  })
+
+  it.each([undefined, false])('recusa vendedor diferente do autorizado mesmo com live_mode=%s', async (live_mode) => {
+    env.MP_MARKETPLACE_TEST_SELLER_ID = '99999'
+    const { state } = await preparar()
+    fakeFetch.mockResolvedValue(new Response(JSON.stringify({ ...token, live_mode })))
+    const erro = await concluirMarketplace(ID, state, 'codigo').catch(e => e)
+    expect(diagnosticoOAuthMarketplace(erro)).toEqual({ oauthMotivo: 'vendedor_teste_nao_autorizado' })
+    expect(db.mercadoPagoVinculo.create).not.toHaveBeenCalled()
+  })
+
+  it.each([true, 'true', 1, '1'])('rejeita indicação real %s até para vendedor autorizado', async (live_mode) => {
+    env.MP_MARKETPLACE_TEST_SELLER_ID = '12345'
+    const { state } = await preparar()
+    fakeFetch.mockResolvedValue(new Response(JSON.stringify({ ...token, live_mode })))
+    const erro = await concluirMarketplace(ID, state, 'codigo').catch(e => e)
+    expect(diagnosticoOAuthMarketplace(erro)).toEqual({ oauthMotivo: 'token_real_recusado' })
+    expect(db.mercadoPagoVinculo.create).not.toHaveBeenCalled()
+  })
+
+  it('recusa modo desconhecido mesmo para vendedor autorizado', async () => {
+    env.MP_MARKETPLACE_TEST_SELLER_ID = '12345'
+    const { state } = await preparar()
+    fakeFetch.mockResolvedValue(new Response(JSON.stringify({ ...token, live_mode: 'modo-desconhecido' })))
+    const erro = await concluirMarketplace(ID, state, 'codigo').catch(e => e)
+    expect(diagnosticoOAuthMarketplace(erro)).toEqual({ oauthMotivo: 'modo_teste_indeterminado', tipoModo: 'texto' })
     expect(db.mercadoPagoVinculo.create).not.toHaveBeenCalled()
   })
 

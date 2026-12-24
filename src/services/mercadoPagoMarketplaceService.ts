@@ -65,7 +65,9 @@ const tokenSchema = z.object({
   expires_in: z.number().int().positive().max(366 * 24 * 60 * 60),
   scope: z.string(),
   token_type: z.string(),
-  live_mode: z.boolean(),
+  // O provedor pode omitir ou serializar live_mode de forma diferente em teste.
+  // A validação de ambiente abaixo exige evidência independente (ID fictício permitido).
+  live_mode: z.unknown().optional(),
 })
 
 async function trocarCodigo(code: string, verifier: string) {
@@ -111,8 +113,23 @@ async function trocarCodigo(code: string, verifier: string) {
   }
   const token = resultado.data
   const escopos = new Set(token.scope.split(/[\s,]+/))
-  if (token.live_mode) {
+  const modo = token.live_mode
+  // Nunca aceite indicação explícita de ambiente real.
+  if (modo === true || modo === 'true' || modo === 1 || modo === '1') {
     throw new OAuthMarketplaceErro('token_real_recusado', 'OAuth Mercado Pago sem escopo ou ambiente compatível')
+  }
+  // Quando configurado, o ID é uma allowlist estrita inclusive com live_mode=false.
+  const vendedorTeste = env.MP_MARKETPLACE_TEST_SELLER_ID
+  if (vendedorTeste && token.user_id !== vendedorTeste) {
+    throw new OAuthMarketplaceErro('vendedor_teste_nao_autorizado', 'A conta Mercado Pago não é a vendedora de teste autorizada.')
+  }
+  const vendedorTesteConfirmado = !!vendedorTeste && token.user_id === vendedorTeste
+  const modoCompat = modo === undefined || modo === null || modo === 'false' || modo === 0 || modo === '0'
+  if (modo !== false && !(vendedorTesteConfirmado && modoCompat)) {
+    const tipoModo = modo === undefined ? 'ausente' : modo === null ? 'nulo'
+      : typeof modo === 'boolean' ? 'booleano' : typeof modo === 'string' ? 'texto'
+        : typeof modo === 'number' ? 'numero' : 'outro'
+    throw new OAuthMarketplaceErro('modo_teste_indeterminado', 'OAuth Mercado Pago sem escopo ou ambiente compatível', { tipoModo })
   }
   if (token.token_type.toLowerCase() !== 'bearer') {
     throw new OAuthMarketplaceErro('token_tipo_invalido', 'OAuth Mercado Pago sem escopo ou ambiente compatível')
@@ -197,7 +214,7 @@ export async function concluirMarketplace(usuarioId: string, state: string, code
     accessTokenCifrado: cifrarCredencial(token.access_token, `access:${usuarioId}:${token.user_id}`),
     refreshTokenCifrado: cifrarCredencial(token.refresh_token, `refresh:${usuarioId}:${token.user_id}`),
     escopo: token.scope,
-    modoTeste: !token.live_mode,
+    modoTeste: true, // A validação acima só admite teste.
     expiraEm: new Date(Date.now() + token.expires_in * 1000),
   }
   try {

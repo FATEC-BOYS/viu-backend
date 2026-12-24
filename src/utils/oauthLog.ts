@@ -14,6 +14,7 @@ type MotivoOAuthMarketplace =
   | 'codigo_invalido' | 'verificador_invalido' | 'provedor_indisponivel' | 'provedor_recusou'
   | 'resposta_json_invalida' | 'resposta_campos_invalidos' | 'token_real_recusado' | 'token_tipo_invalido'
   | 'escopo_insuficiente' | 'vendedor_ja_vinculado' | 'persistencia_falhou'
+  | 'vendedor_teste_nao_autorizado' | 'modo_teste_indeterminado'
 
 type DetalhesOAuthMarketplace = {
   httpStatus?: number
@@ -21,6 +22,7 @@ type DetalhesOAuthMarketplace = {
     | 'access_denied' | 'unsupported_grant_type' | 'invalid_token' | 'invalid_code' | 'invalid_test_user'
     | 'invalid_redirect_uri' | 'invalid_credentials' | 'unknown'
   camposInvalidos?: string[]
+  tipoModo?: 'ausente' | 'nulo' | 'booleano' | 'texto' | 'numero' | 'outro'
   permissoes?: { write: boolean; offlineAccess: boolean; readOuPayments: boolean }
 }
 
