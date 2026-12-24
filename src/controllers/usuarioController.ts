@@ -7,6 +7,7 @@ import {
   sendVerificationEmail,
   sendAvisoDeContaCriadaPorTerceiro,
 } from '../services/emailVerificationService.js'
+import { notificarAdminNovoCadastro } from '../services/adminNotificacaoService.js'
 import { uploadFile } from '../utils/storage.js'
 import { auditLogService } from '../services/auditLogService.js'
 import { definirCookiesDeSessao } from '../utils/authCookies.js'
@@ -162,6 +163,16 @@ export async function createUsuario(request: FastifyRequest, reply: FastifyReply
 
     // Fire-and-forget — não bloqueia o registro se o email falhar
     sendVerificationEmail(usuario.id, usuario.email).catch(() => {})
+
+    /*
+     * Aviso para a ADM, no mesmo regime: quem se cadastrou não espera nem
+     * falha por causa dele. Sem ADMIN_NOTIFICATION_EMAIL é no-op. A falha
+     * vai para o log (não `catch(() => {})`): aviso que some em silêncio
+     * faz a ADM achar que ninguém se cadastra.
+     */
+    notificarAdminNovoCadastro(usuario).catch((erro) => {
+      request.log.error({ err: erro, usuarioId: usuario.id }, 'Falha ao avisar a ADM do novo cadastro')
+    })
 
     reply.status(201).send({ message: 'Usuário criado com sucesso. Verifique seu e-mail para ativar a conta.', data: usuario, success: true })
   } catch (error: any) {
