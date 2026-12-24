@@ -11,7 +11,8 @@ import { env } from '../../src/config/env.js'
 import { diagnosticoOAuthMarketplace } from '../../src/utils/oauthLog.js'
 import {
   cifrarCredencial, decifrarCredencial, statusMarketplace,
-  iniciarMarketplace, concluirMarketplace,
+  iniciarMarketplace, concluirMarketplace, renovarMarketplaceSeNecessario,
+  renovarMarketplacePendente, desvincularMarketplace,
 } from '../../src/services/mercadoPagoMarketplaceService.js'
 
 const db = prisma as any
@@ -40,6 +41,9 @@ beforeEach(() => {
   db.mercadoPagoOAuthEstado.deleteMany.mockResolvedValue({ count: 1 })
   db.mercadoPagoVinculo.findUnique.mockResolvedValue(null)
   db.mercadoPagoVinculo.create.mockResolvedValue({})
+  db.mercadoPagoVinculo.update.mockReset().mockResolvedValue({})
+  db.mercadoPagoVinculo.deleteMany.mockResolvedValue({ count: 0 })
+  db.mercadoPagoVinculo.findFirst.mockResolvedValue(null)
   fakeFetch.mockReset().mockImplementation(async () =>
     new Response(JSON.stringify(token), { status: 200 }))
   vi.stubGlobal('fetch', fakeFetch)
@@ -251,5 +255,119 @@ describe('OAuth Mercado Pago em ambiente de teste', () => {
     expect(db.mercadoPagoVinculo.findUnique).toHaveBeenCalledWith({
       where: { usuarioId: ID }, select: { expiraEm: true, modoTeste: true },
     })
+  })
+})
+
+describe('ciclo de vida do vínculo piloto', () => {
+  function vinculo(expiraEm = new Date(Date.now() + 60_000)) {
+    return {
+      usuarioId: ID, mpUserId: '12345', modoTeste: true, expiraEm,
+      accessTokenCifrado: cifrarCredencial('access-antigo-ficticio', 'access:' + ID + ':12345'),
+      refreshTokenCifrado: cifrarCredencial('refresh-antigo-ficticio', 'refresh:' + ID + ':12345'),
+      escopo: 'read write offline_access',
+    }
+  }
+
+  it('não faz refresh sem allowlist, com flag desligada ou fora do modo teste', async () => {
+    expect(await renovarMarketplaceSeNecessario(ID)).toBe('ignorado')
+    env.MP_MARKETPLACE_TEST_SELLER_ID = '12345'
+    env.MP_MARKETPLACE_MODO_TESTE = false
+    expect(await renovarMarketplacePendente()).toBe('ignorado')
+    env.MP_MARKETPLACE_MODO_TESTE = true
+    env.MP_MARKETPLACE_OAUTH_ATIVO = false
+    expect(await renovarMarketplacePendente()).toBe('ignorado')
+    expect(fakeFetch).not.toHaveBeenCalled()
+  })
+
+  it('não renova cedo demais ou para outro vendedor', async () => {
+    env.MP_MARKETPLACE_TEST_SELLER_ID = '12345'
+    db.mercadoPagoVinculo.findUnique.mockResolvedValue(vinculo(new Date(Date.now() + 30 * 86400000)))
+    expect(await renovarMarketplaceSeNecessario(ID)).toBe('ignorado')
+    db.mercadoPagoVinculo.findUnique.mockResolvedValue({ ...vinculo(), mpUserId: '99999' })
+    expect(await renovarMarketplaceSeNecessario(ID)).toBe('ignorado')
+    db.mercadoPagoVinculo.findUnique.mockResolvedValue({ ...vinculo(), modoTeste: false })
+    expect(await renovarMarketplaceSeNecessario(ID)).toBe('ignorado')
+    expect(fakeFetch).not.toHaveBeenCalled()
+  })
+
+  it('renova ambos os tokens sob o lock e nunca reutiliza o refresh anterior', async () => {
+    env.MP_MARKETPLACE_TEST_SELLER_ID = '12345'
+    const antigo = vinculo()
+    db.mercadoPagoVinculo.findUnique.mockResolvedValue(antigo)
+    db.mercadoPagoVinculo.update.mockImplementation(async ({ data }: any) => {
+      db.mercadoPagoVinculo.findUnique.mockResolvedValue({ ...antigo, ...data })
+      return {}
+    })
+    expect(await renovarMarketplaceSeNecessario(ID)).toBe('renovado')
+    expect(await renovarMarketplaceSeNecessario(ID)).toBe('ignorado')
+    expect(fakeFetch).toHaveBeenCalledTimes(1)
+    const [url, opts] = fakeFetch.mock.calls[0]
+    expect(url).toBe('https://api.mercadopago.com/oauth/token')
+    expect(JSON.parse(opts.body)).toMatchObject({ grant_type: 'refresh_token', test_token: 'true', refresh_token: 'refresh-antigo-ficticio' })
+    expect(JSON.parse(opts.body)).not.toHaveProperty('code')
+    expect(db.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(fakeFetch.mock.invocationCallOrder[0])
+    const dados = db.mercadoPagoVinculo.update.mock.calls[0][0].data
+    expect(decifrarCredencial(dados.accessTokenCifrado, 'access:' + ID + ':12345')).toBe(token.access_token)
+    expect(decifrarCredencial(dados.refreshTokenCifrado, 'refresh:' + ID + ':12345')).toBe(token.refresh_token)
+    expect(dados.expiraEm.getTime()).toBeGreaterThan(antigo.expiraEm.getTime())
+    expect(JSON.stringify(dados)).not.toContain(token.refresh_token)
+  })
+
+  it.each([{ live_mode: true }, { user_id: 99999 }, { scope: 'read' }])('recusa refresh fora das regras %j', async (alteracao) => {
+    env.MP_MARKETPLACE_TEST_SELLER_ID = '12345'
+    db.mercadoPagoVinculo.findUnique.mockResolvedValue(vinculo())
+    fakeFetch.mockResolvedValue(new Response(JSON.stringify({ ...token, ...alteracao })))
+    await expect(renovarMarketplaceSeNecessario(ID)).rejects.toThrow()
+    expect(db.mercadoPagoVinculo.update).not.toHaveBeenCalled()
+    expect(db.mercadoPagoVinculo.deleteMany).not.toHaveBeenCalled()
+  })
+
+  it('mantém vínculo em erro temporário sem expor resposta', async () => {
+    env.MP_MARKETPLACE_TEST_SELLER_ID = '12345'
+    db.mercadoPagoVinculo.findUnique.mockResolvedValue(vinculo())
+    fakeFetch.mockRejectedValue(new Error('segredo-ficticio'))
+    const erro = await renovarMarketplaceSeNecessario(ID).catch(e => e)
+    expect(diagnosticoOAuthMarketplace(erro)).toEqual({ oauthMotivo: 'provedor_indisponivel' })
+    expect(db.mercadoPagoVinculo.update).not.toHaveBeenCalled()
+    expect(db.mercadoPagoVinculo.deleteMany).not.toHaveBeenCalled()
+  })
+
+  it('invalid_grant limpa o vínculo e exige nova autorização', async () => {
+    env.MP_MARKETPLACE_TEST_SELLER_ID = '12345'
+    db.mercadoPagoVinculo.findUnique.mockResolvedValue(vinculo())
+    fakeFetch.mockResolvedValue(new Response(JSON.stringify({ error: 'invalid_grant', error_description: 'segredo-ficticio' }), { status: 400 }))
+    expect(await renovarMarketplaceSeNecessario(ID)).toBe('reconectar')
+    expect(db.mercadoPagoVinculo.deleteMany).toHaveBeenCalledWith({ where: { usuarioId: ID, modoTeste: true } })
+    expect(db.mercadoPagoVinculo.update).not.toHaveBeenCalled()
+  })
+
+  it('job procura apenas vínculo fictício permitido com vencimento próximo', async () => {
+    env.MP_MARKETPLACE_TEST_SELLER_ID = '12345'
+    db.mercadoPagoVinculo.findFirst.mockResolvedValue({ usuarioId: ID })
+    db.mercadoPagoVinculo.findUnique.mockResolvedValue(vinculo())
+    expect(await renovarMarketplacePendente()).toBe('renovado')
+    expect(db.mercadoPagoVinculo.findFirst).toHaveBeenCalledWith({
+      where: { mpUserId: '12345', modoTeste: true, expiraEm: { lte: expect.any(Date) } },
+      select: { usuarioId: true },
+    })
+  })
+
+  it('desvincula somente o próprio vínculo e invalida state pendente de forma idempotente', async () => {
+    db.mercadoPagoVinculo.deleteMany.mockResolvedValue({ count: 1 })
+    expect(await desvincularMarketplace(ID)).toMatchObject({ conectado: false, modoTeste: true, expiraEm: null })
+    db.mercadoPagoVinculo.deleteMany.mockResolvedValue({ count: 0 })
+    expect(await desvincularMarketplace(ID)).toMatchObject({ conectado: false })
+    expect(db.mercadoPagoOAuthEstado.deleteMany).toHaveBeenCalledWith({ where: { usuarioId: ID } })
+    expect(db.mercadoPagoVinculo.deleteMany).toHaveBeenCalledWith({ where: { usuarioId: ID, modoTeste: true } })
+    expect(fakeFetch).not.toHaveBeenCalled()
+  })
+
+  it('callback atrasado após desvinculação não recria o vínculo', async () => {
+    const { state } = await preparar()
+    await desvincularMarketplace(ID)
+    db.mercadoPagoOAuthEstado.findUnique.mockResolvedValue(null)
+    await expect(concluirMarketplace(ID, state, 'codigo')).rejects.toThrow('inválida')
+    expect(db.mercadoPagoVinculo.create).not.toHaveBeenCalled()
+    expect(fakeFetch).not.toHaveBeenCalled()
   })
 })

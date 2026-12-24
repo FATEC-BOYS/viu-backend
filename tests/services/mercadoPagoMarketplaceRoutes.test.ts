@@ -6,6 +6,7 @@ vi.mock('../../src/services/mercadoPagoMarketplaceService.js', () => ({
   statusMarketplace: vi.fn(),
   iniciarMarketplace: vi.fn(),
   concluirMarketplace: vi.fn(),
+  desvincularMarketplace: vi.fn(),
 }))
 vi.mock('../../src/middleware/authMiddleware.js', () => ({
   authenticate: async (request: any, reply: any) => {
@@ -16,7 +17,7 @@ vi.mock('../../src/middleware/authMiddleware.js', () => ({
 }))
 
 import { mercadoPagoMarketplaceRoutes } from '../../src/routes/mercadoPagoMarketplace.js'
-import { statusMarketplace, iniciarMarketplace, concluirMarketplace } from '../../src/services/mercadoPagoMarketplaceService.js'
+import { statusMarketplace, iniciarMarketplace, concluirMarketplace, desvincularMarketplace } from '../../src/services/mercadoPagoMarketplaceService.js'
 import { env } from '../../src/config/env.js'
 
 let app: FastifyInstance
@@ -80,5 +81,29 @@ describe('rotas de vínculo Mercado Pago', () => {
     expect(res.statusCode).toBe(303)
     expect(res.headers.location).toBe(new URL('/perfil?mercadoPago=erro', env.FRONTEND_URL).toString())
     expect(concluirMarketplace).not.toHaveBeenCalled()
+  })
+})
+
+describe('desvinculação OAuth', () => {
+  it('exige designer próprio, sem impersonação', async () => {
+    for (const headers of [{}, { 'x-test-tipo': 'CLIENTE' }, { 'x-test-tipo': 'ADMIN' }, { ...designer, 'x-test-impersonado': 'admin' }]) {
+      const res = await app.inject({ method: 'POST', url: base + '/desvincular', headers })
+      expect([401, 403]).toContain(res.statusCode)
+    }
+    expect(desvincularMarketplace).not.toHaveBeenCalled()
+  })
+  it('ignora ID fornecido no corpo e retorna apenas status seguro', async () => {
+    vi.mocked(desvincularMarketplace).mockResolvedValue({ disponivel: true, conectado: false, modoTeste: true, expiraEm: null })
+    const res = await app.inject({ method: 'POST', url: base + '/desvincular', headers: designer, payload: { usuarioId: 'outro' } })
+    expect(res.statusCode).toBe(200)
+    expect(res.headers['cache-control']).toBe('no-store')
+    expect(desvincularMarketplace).toHaveBeenCalledWith('designer-teste')
+    expect(res.json().data.conectado).toBe(false)
+  })
+  it('falha sem vazar informação interna', async () => {
+    vi.mocked(desvincularMarketplace).mockRejectedValue(new Error('segredo-ficticio'))
+    const res = await app.inject({ method: 'POST', url: base + '/desvincular', headers: designer })
+    expect(res.statusCode).toBe(500)
+    expect(res.body).not.toContain('segredo-ficticio')
   })
 })

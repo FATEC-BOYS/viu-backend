@@ -46,7 +46,8 @@ import { auditLogMiddleware } from './middleware/auditLogMiddleware.js'
 import { auditLogService } from './services/auditLogService.js'
 import { env, origensPermitidas } from './config/env.js'
 import { MAX_UPLOAD_BYTES } from './config/uploadLimits.js'
-import { urlSeguraParaLog } from './utils/oauthLog.js'
+import { renovarMarketplacePendente } from './services/mercadoPagoMarketplaceService.js'
+import { urlSeguraParaLog, diagnosticoOAuthMarketplace } from './utils/oauthLog.js'
 
 const __filename = fileURLToPath(import.meta.url)
 
@@ -259,12 +260,30 @@ if (process.argv[1] === __filename) {
     .then((app) => {
       const port = env.PORT ? Number(env.PORT) : 3001
       const host = env.HOST || '0.0.0.0'
+      let timerRenovacao: ReturnType<typeof setInterval> | undefined
+      let renovando = false
+      const revisarVinculos = async () => {
+        if (renovando) return
+        renovando = true
+        try {
+          const resultado = await renovarMarketplacePendente()
+          if (resultado !== 'ignorado') app.log.info({ resultado }, 'Renovação OAuth Mercado Pago (teste)')
+        } catch (erro) {
+          app.log.warn(diagnosticoOAuthMarketplace(erro), 'Renovação OAuth Mercado Pago não concluída')
+        } finally { renovando = false }
+      }
+      app.addHook('onClose', async () => { if (timerRenovacao) clearInterval(timerRenovacao) })
       app.listen({ port, host }, (err, address) => {
         if (err) {
           app.log.error(err)
           process.exit(1)
         }
         app.log.info(`Servidor iniciado em ${address}`)
+        if (env.MP_MARKETPLACE_OAUTH_ATIVO && env.MP_MARKETPLACE_MODO_TESTE && env.MP_MARKETPLACE_TEST_SELLER_ID) {
+          void revisarVinculos()
+          timerRenovacao = setInterval(() => { void revisarVinculos() }, 60 * 60 * 1000)
+          timerRenovacao.unref()
+        }
       })
     })
     .catch(console.error)

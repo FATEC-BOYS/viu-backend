@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { authenticate } from '../middleware/authMiddleware.js'
 import { env } from '../config/env.js'
-import { iniciarMarketplace, concluirMarketplace, statusMarketplace } from '../services/mercadoPagoMarketplaceService.js'
+import { iniciarMarketplace, concluirMarketplace, statusMarketplace, desvincularMarketplace } from '../services/mercadoPagoMarketplaceService.js'
 import { RecusaDeRegra } from '../utils/recusaDeRegra.js'
 import { diagnosticoOAuthMarketplace } from '../utils/oauthLog.js'
 
@@ -45,6 +45,22 @@ export async function mercadoPagoMarketplaceRoutes(app: FastifyInstance) {
       // Evite propagar/logar objetos que possam conter segredo ou dados OAuth.
       request.log.error('Falha ao iniciar vínculo Mercado Pago')
       return reply.status(500).send({ success: false, message: 'Não foi possível iniciar a conexão.' })
+    }
+  })
+
+  app.post(`${base}/desvincular`, {
+    preHandler: authenticate,
+    config: { rateLimit: { max: 10, timeWindow: '15 minutes' } },
+  }, async (request, reply) => {
+    const id = designerProprio(request, reply)
+    if (!id) return
+    reply.header('Cache-Control', 'no-store')
+    try {
+      return { success: true, data: await desvincularMarketplace(id) }
+    } catch (erro) {
+      if (erro instanceof RecusaDeRegra) return reply.status(409).send({ success: false, message: erro.message })
+      request.log.error('Falha ao desvincular Mercado Pago')
+      return reply.status(500).send({ success: false, message: 'Não foi possível desvincular a conta.' })
     }
   })
 

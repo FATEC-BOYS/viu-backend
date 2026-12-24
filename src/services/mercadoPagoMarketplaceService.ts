@@ -9,6 +9,8 @@ import { OAuthMarketplaceErro, codigoOAuthSeguro } from '../utils/oauthLog.js'
 const OAUTH_URL = 'https://auth.mercadopago.com.br/authorization'
 const TOKEN_URL = 'https://api.mercadopago.com/oauth/token'
 const ESTADO_TTL_MS = 10 * 60 * 1000
+const RENOVAR_ANTES_MS = 7 * 24 * 60 * 60 * 1000
+const TRANSACAO_OAUTH = { maxWait: 5000, timeout: 20000 }
 const OPAQUE = /^[a-zA-Z0-9_-]{43}$/
 
 function chave(): Buffer {
@@ -71,13 +73,15 @@ const tokenSchema = z.object({
 })
 
 async function trocarCodigo(code: string, verifier: string) {
+  return solicitarToken({ grant_type: 'authorization_code', code, code_verifier: verifier,
+    redirect_uri: env.MP_MARKETPLACE_REDIRECT_URI })
+}
+
+async function solicitarToken(grant: Record<string, string>) {
   const parametros = {
+    ...grant,
     client_id: env.MP_MARKETPLACE_CLIENT_ID,
     client_secret: env.MP_MARKETPLACE_CLIENT_SECRET,
-    grant_type: 'authorization_code',
-    code,
-    code_verifier: verifier,
-    redirect_uri: env.MP_MARKETPLACE_REDIRECT_URI,
     test_token: 'true',
   }
   let response: Response
@@ -193,50 +197,112 @@ export async function concluirMarketplace(usuarioId: string, state: string, code
   exigirConfiguracao()
   if (!OPAQUE.test(state)) throw new OAuthMarketplaceErro('state_formato_invalido', 'Autorização expirada ou inválida.')
   const stateHash = resumo(state)
-  const estado = await prisma.mercadoPagoOAuthEstado.findUnique({ where: { stateHash } })
-  if (!estado) throw new OAuthMarketplaceErro('state_inexistente', 'Autorização expirada ou inválida.')
-  if (estado.usuarioId !== usuarioId) throw new OAuthMarketplaceErro('state_outro_usuario', 'Autorização expirada ou inválida.')
-  if (estado.expiraEm <= new Date()) throw new OAuthMarketplaceErro('state_expirado', 'Autorização expirada ou inválida.')
-  // Delete compare-and-set: apenas uma requisição pode consumir o state.
-  const { count } = await prisma.mercadoPagoOAuthEstado.deleteMany({
-    where: { usuarioId, stateHash, expiraEm: { gt: new Date() } },
-  })
-  if (count !== 1) throw new OAuthMarketplaceErro('state_reutilizado', 'Autorização já utilizada.')
-  if (!code) return 'cancelado' as const
-  if (code.length > 1024) throw new OAuthMarketplaceErro('codigo_invalido', 'Autorização inválida.')
-  let verifier: string
-  try { verifier = decifrarCredencial(estado.verificadorCifrado, `oauth:${usuarioId}:${stateHash}`) } catch {
-    throw new OAuthMarketplaceErro('verificador_invalido', 'Autorização inválida.')
-  }
-  const token = await trocarCodigo(code, verifier)
-  const dados = {
-    mpUserId: token.user_id,
-    accessTokenCifrado: cifrarCredencial(token.access_token, `access:${usuarioId}:${token.user_id}`),
-    refreshTokenCifrado: cifrarCredencial(token.refresh_token, `refresh:${usuarioId}:${token.user_id}`),
-    escopo: token.scope,
-    modoTeste: true, // A validação acima só admite teste.
-    expiraEm: new Date(Date.now() + token.expires_in * 1000),
-  }
   try {
-    await prisma.$transaction(async tx => {
+    // O mesmo lock protege o callback, a renovação e a desvinculação.
+    // Nunca grave um vínculo depois de uma desvinculação concorrente.
+    const resultado = await prisma.$transaction(async tx => {
       await bloquearDesignerAtivo(tx, usuarioId)
+      const estado = await tx.mercadoPagoOAuthEstado.findUnique({ where: { stateHash } })
+      if (!estado) throw new OAuthMarketplaceErro('state_inexistente', 'Autorização expirada ou inválida.')
+      if (estado.usuarioId !== usuarioId) throw new OAuthMarketplaceErro('state_outro_usuario', 'Autorização expirada ou inválida.')
+      if (estado.expiraEm <= new Date()) throw new OAuthMarketplaceErro('state_expirado', 'Autorização expirada ou inválida.')
+      const { count } = await tx.mercadoPagoOAuthEstado.deleteMany({
+        where: { usuarioId, stateHash, expiraEm: { gt: new Date() } },
+      })
+      if (count !== 1) throw new OAuthMarketplaceErro('state_reutilizado', 'Autorização já utilizada.')
+      if (!code) return { status: 'cancelado' as const }
+      let token: z.infer<typeof tokenSchema>
+      try {
+        if (code.length > 1024) throw new OAuthMarketplaceErro('codigo_invalido', 'Autorização inválida.')
+        let verifier: string
+        try { verifier = decifrarCredencial(estado.verificadorCifrado, `oauth:${usuarioId}:${stateHash}`) } catch {
+          throw new OAuthMarketplaceErro('verificador_invalido', 'Autorização inválida.')
+        }
+        token = await trocarCodigo(code, verifier)
+      } catch (erro) {
+        // Confirma o consumo do state mesmo quando o provedor rejeita o código.
+        return { erro }
+      }
+      const dados = dadosVinculo(usuarioId, token)
       const atual = await tx.mercadoPagoVinculo.findUnique({ where: { usuarioId } })
       if (atual && (atual.mpUserId !== dados.mpUserId || atual.modoTeste !== dados.modoTeste)) {
-        throw new OAuthMarketplaceErro('vendedor_ja_vinculado', 'Esta conta já está vinculada a outro vendedor ou ambiente.')
+        return { erro: new OAuthMarketplaceErro('vendedor_ja_vinculado', 'Esta conta já está vinculada a outro vendedor ou ambiente.') }
       }
-      if (atual) {
-        await tx.mercadoPagoVinculo.update({ where: { usuarioId }, data: dados })
-      } else {
-        // O índice único de mpUserId impede vincular um vendedor a dois designers.
-        await tx.mercadoPagoVinculo.create({ data: { usuarioId, ...dados } })
-      }
-    })
+      if (atual) await tx.mercadoPagoVinculo.update({ where: { usuarioId }, data: dados })
+      else await tx.mercadoPagoVinculo.create({ data: { usuarioId, ...dados } })
+      return { status: 'conectado' as const }
+    }, TRANSACAO_OAUTH)
+    if (resultado.status) return resultado.status
+    throw resultado.erro
   } catch (erro) {
     if ((erro as { code?: string })?.code === 'P2002') {
       throw new OAuthMarketplaceErro('vendedor_ja_vinculado', 'Esta conta Mercado Pago já está vinculada.')
     }
-    if (erro instanceof OAuthMarketplaceErro) throw erro
+    if (erro instanceof OAuthMarketplaceErro || erro instanceof RecusaDeRegra) throw erro
     throw new OAuthMarketplaceErro('persistencia_falhou', 'Não foi possível salvar o vínculo.')
   }
-  return 'conectado' as const
+}
+
+function dadosVinculo(usuarioId: string, token: z.infer<typeof tokenSchema>) {
+  return {
+    mpUserId: token.user_id,
+    accessTokenCifrado: cifrarCredencial(token.access_token, `access:${usuarioId}:${token.user_id}`),
+    refreshTokenCifrado: cifrarCredencial(token.refresh_token, `refresh:${usuarioId}:${token.user_id}`),
+    escopo: token.scope,
+    modoTeste: true,
+    expiraEm: new Date(Date.now() + token.expires_in * 1000),
+  }
+}
+
+// Somente a conta fictícia explicitamente permitida participa do job.
+// Consulta novamente após adquirir o lock: não reutilize um refresh_token rotativo.
+export async function renovarMarketplaceSeNecessario(usuarioId: string) {
+  exigirConfiguracao()
+  const permitido = env.MP_MARKETPLACE_TEST_SELLER_ID
+  if (!permitido) return 'ignorado' as const
+  return prisma.$transaction(async tx => {
+    await bloquearDesignerAtivo(tx, usuarioId)
+    const vinculo = await tx.mercadoPagoVinculo.findUnique({ where: { usuarioId } })
+    if (!vinculo || !vinculo.modoTeste || vinculo.mpUserId !== permitido ||
+        vinculo.expiraEm.getTime() > Date.now() + RENOVAR_ANTES_MS) return 'ignorado' as const
+    let token: z.infer<typeof tokenSchema>
+    try {
+      const refresh = decifrarCredencial(vinculo.refreshTokenCifrado, `refresh:${usuarioId}:${vinculo.mpUserId}`)
+      token = await solicitarToken({ grant_type: 'refresh_token', refresh_token: refresh })
+    } catch (erro) {
+      if (erro instanceof OAuthMarketplaceErro && erro.motivo === 'provedor_recusou' &&
+          erro.detalhes.httpStatus === 400 && erro.detalhes.codigoProvedor === 'invalid_grant') {
+        // A autorização não pode mais ser renovada: remova as credenciais e peça reconexão.
+        await tx.mercadoPagoVinculo.deleteMany({ where: { usuarioId, modoTeste: true } })
+        return 'reconectar' as const
+      }
+      // Falha transitória: preserve o vínculo para nova tentativa. Nunca logue o objeto bruto.
+      throw erro
+    }
+    if (token.user_id !== vinculo.mpUserId) throw new OAuthMarketplaceErro('vendedor_teste_nao_autorizado', 'Vendedor incompatível.')
+    await tx.mercadoPagoVinculo.update({ where: { usuarioId }, data: dadosVinculo(usuarioId, token) })
+    return 'renovado' as const
+  }, TRANSACAO_OAUTH)
+}
+
+export async function renovarMarketplacePendente() {
+  if (!env.MP_MARKETPLACE_OAUTH_ATIVO || !env.MP_MARKETPLACE_MODO_TESTE || !env.MP_MARKETPLACE_TEST_SELLER_ID) return 'ignorado' as const
+  // mpUserId é único: o piloto só pode ter um vendedor elegível.
+  const pendente = await prisma.mercadoPagoVinculo.findFirst({
+    where: { modoTeste: true, mpUserId: env.MP_MARKETPLACE_TEST_SELLER_ID, expiraEm: { lte: new Date(Date.now() + RENOVAR_ANTES_MS) } },
+    select: { usuarioId: true },
+  })
+  return pendente ? renovarMarketplaceSeNecessario(pendente.usuarioId) : 'ignorado' as const
+}
+
+export async function desvincularMarketplace(usuarioId: string) {
+  exigirConfiguracao()
+  return prisma.$transaction(async tx => {
+    await bloquearDesignerAtivo(tx, usuarioId)
+    // Apague o state pendente primeiro para impedir callbacks posteriores.
+    // Não envie tokens ao navegador nem prometa revogação remota: esta operação é local.
+    await tx.mercadoPagoOAuthEstado.deleteMany({ where: { usuarioId } })
+    await tx.mercadoPagoVinculo.deleteMany({ where: { usuarioId, modoTeste: true } })
+    return { disponivel: true, conectado: false, expiraEm: null, modoTeste: true }
+  })
 }
