@@ -492,6 +492,9 @@ export class UsuarioService {
         where: { usuarioId: id, ativo: true },
         data: { ativo: false },
       }),
+      // Não conserve segredos de recebimento nem tentativas OAuth da conta excluída.
+      prisma.mercadoPagoOAuthEstado.deleteMany({ where: { usuarioId: id } }),
+      prisma.mercadoPagoVinculo.deleteMany({ where: { usuarioId: id } }),
     ])
   }
 

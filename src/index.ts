@@ -26,6 +26,7 @@ import { termosProjetoRoutes } from './routes/termosProjeto.js'
 import { termosPlataformaRoutes } from './routes/termosPlataforma.js'
 import { contratoProjetoRoutes } from './routes/contratoProjeto.js'
 import { assinaturasRoutes } from './routes/assinaturas.js'
+import { mercadoPagoMarketplaceRoutes } from './routes/mercadoPagoMarketplace.js'
 import { faturasRoutes } from './routes/faturas.js'
 import { pagamentosRoutes } from './routes/pagamentos.js'
 import { saquesRoutes } from './routes/saques.js'
@@ -59,7 +60,10 @@ export async function buildServer() {
         req(request) {
           return {
             method: request.method,
-            url: request.url,
+            // O callback traz um código OAuth transitório: nunca logue sua query.
+            url: request.url?.startsWith('/marketplace/mercado-pago/callback?')
+              ? '/marketplace/mercado-pago/callback'
+              : request.url,
             hostname: request.hostname,
             remoteAddress: request.ip,
             requestId: request.id,
@@ -233,6 +237,7 @@ export async function buildServer() {
   await app.register(termosPlataformaRoutes)
   await app.register(contratoProjetoRoutes)
   await app.register(assinaturasRoutes)
+  await app.register(mercadoPagoMarketplaceRoutes)
   await app.register(faturasRoutes)
   await app.register(pagamentosRoutes)
   await app.register(saquesRoutes)

@@ -168,6 +168,13 @@ const envSchema = z.object({
     .transform((v) => v === 'true'),
   MP_ACCESS_TOKEN: z.string().default(''),
   MP_WEBHOOK_SECRET: z.string().default(''),
+  // Vínculo de vendedores é separado da cobrança própria do VIU.
+  MP_MARKETPLACE_OAUTH_ATIVO: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
+  MP_MARKETPLACE_MODO_TESTE: z.enum(['true', 'false']).default('true').transform(v => v === 'true'),
+  MP_MARKETPLACE_CLIENT_ID: z.string().default(''),
+  MP_MARKETPLACE_CLIENT_SECRET: z.string().default(''),
+  MP_MARKETPLACE_REDIRECT_URI: z.string().default(''),
+  MP_MARKETPLACE_ENCRYPTION_KEY: z.string().default(''),
 }).superRefine((data, ctx) => {
   // Vale em qualquer ambiente: com a flag ligada e sem segredo, o serviço não
   // tem como validar token nenhum. Ou o registro passaria a recusar todo mundo,
@@ -190,6 +197,33 @@ const envSchema = z.object({
     }
     if (!data.MP_WEBHOOK_SECRET) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['MP_WEBHOOK_SECRET'], message: 'MP_WEBHOOK_SECRET é obrigatório com COBRANCA_ATIVA=true' })
+    }
+  }
+
+  if (data.MP_MARKETPLACE_OAUTH_ATIVO) {
+    if (!data.MP_MARKETPLACE_MODO_TESTE) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['MP_MARKETPLACE_MODO_TESTE'], message: 'Nesta etapa, o vínculo só pode funcionar em modo de teste.' })
+    }
+    if (!/^\d+$/.test(data.MP_MARKETPLACE_CLIENT_ID)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['MP_MARKETPLACE_CLIENT_ID'], message: 'Informe o Client ID numérico do marketplace.' })
+    }
+    if (!data.MP_MARKETPLACE_CLIENT_SECRET.trim()) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['MP_MARKETPLACE_CLIENT_SECRET'], message: 'Client Secret do marketplace obrigatório.' })
+    }
+    if (!/^[a-fA-F0-9]{64}$/.test(data.MP_MARKETPLACE_ENCRYPTION_KEY)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['MP_MARKETPLACE_ENCRYPTION_KEY'], message: 'Chave de criptografia deve conter 32 bytes em hexadecimal.' })
+    }
+    try {
+      const callback = new URL(data.MP_MARKETPLACE_REDIRECT_URI)
+      const frontend = new URL(data.FRONTEND_URL)
+      if (callback.pathname !== '/marketplace/mercado-pago/callback' || callback.search || callback.hash ||
+        callback.username || callback.password || frontend.username || frontend.password ||
+        !['http:', 'https:'].includes(callback.protocol) || !['http:', 'https:'].includes(frontend.protocol) ||
+        (data.NODE_ENV === 'production' && (callback.protocol !== 'https:' || frontend.protocol !== 'https:'))) {
+        throw new Error('Redirect inválido')
+      }
+    } catch {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['MP_MARKETPLACE_REDIRECT_URI'], message: 'Use URL estática do callback e frontend válido (HTTPS em produção).' })
     }
   }
 
