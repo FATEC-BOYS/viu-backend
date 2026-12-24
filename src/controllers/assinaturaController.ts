@@ -33,10 +33,13 @@ export async function criarAssinaturaHandler(
     const result = await criarAssinatura(usuario.id, planoId, usuario.email)
     reply.status(201).send({ data: result, success: true })
   } catch (error: any) {
-    if (error.message.includes('já tem uma assinatura ativa')) {
-      reply.status(409).send({ message: error.message, success: false })
-      return
-    }
+    /*
+     * Recusa de regra (já assina plano pago, checkout pendente) sai como
+     * 409 com a frase do serviço, via `erroInterno` — é essa frase que a
+     * tela de planos mostra, em vez de um toast genérico. Antes o 409
+     * dependia de a mensagem conter um trecho exato; frase nova caía no
+     * 500 e o motivo morria no caminho.
+     */
     if (error.message.includes('não encontrado') || error.message.includes('inativo')) {
       reply.status(400).send({ message: error.message, success: false })
       return
@@ -57,6 +60,10 @@ export async function cancelarAssinaturaHandler(
   } catch (error: any) {
     if (error.message.includes('não encontrada') || error.message.includes('não pertence')) {
       reply.status(404).send({ message: error.message, success: false })
+      return
+    }
+    if (error.message.includes('Acesso negado')) {
+      reply.status(403).send({ message: error.message, success: false })
       return
     }
     if (error.message.includes('não pode ser cancelada')) {

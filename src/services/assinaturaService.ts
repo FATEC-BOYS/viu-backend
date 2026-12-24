@@ -5,6 +5,7 @@ import { notificacaoService } from './notificacaoService.js'
 import { env } from '../config/env.js'
 import { planoGratuitoDoDesigner } from './planoGratuito.js'
 import { assinaturaVigente } from './assinaturaVigente.js'
+import { RecusaDeRegra } from '../utils/recusaDeRegra.js'
 import { processarWebhookComDedup, WebhookIgnoradoError } from './webhookLogService.js'
 
 const MP_STATUS_MAP: Record<string, string> = {
@@ -60,22 +61,74 @@ export class AssinaturaService {
     })
   }
 
+  /*
+   * Assinar um plano pago estando no Gratuito é upgrade, não conflito.
+   *
+   * O cadastro cria a linha do Gratuito como ATIVA (ver
+   * `assinarPlanoGratuito`), e esta função recusava qualquer assinatura nova
+   * de quem já tinha uma ATIVA ou PENDENTE — sem olhar o plano. Resultado:
+   * todo designer cadastrado depois da linha do Gratuito estava
+   * impossibilitado de assinar um plano pago, e a tela escondia o motivo
+   * atrás de um toast genérico. O Gratuito é o piso da conta, não uma
+   * contratação que precise ser cancelada à mão antes do upgrade.
+   *
+   * O que continua recusado, com a frase dizendo o porquê:
+   *   - checkout PENDENTE aberto (concluir ou cancelar aquele primeiro);
+   *   - plano pago ATIVA ou PAUSADA (troca de plano pago não existe ainda;
+   *     cancelar a atual é o caminho, e o período já pago é preservado).
+   */
   async criarAssinatura(usuarioId: string, planoId: string, email: string) {
     const plano = await prisma.plano.findUnique({ where: { id: planoId, ativo: true } })
     if (!plano) throw new Error('Plano não encontrado ou inativo')
 
-    const assinaturaAtiva = await prisma.assinatura.findFirst({
-      where: { usuarioId, status: { in: ['ATIVA', 'PENDENTE'] } },
+    const existentes = await prisma.assinatura.findMany({
+      where: { usuarioId, status: { in: ['ATIVA', 'PENDENTE', 'PAUSADA'] } },
+      include: { plano: true },
+      orderBy: { criadoEm: 'desc' },
     })
-    if (assinaturaAtiva) throw new Error('Você já tem uma assinatura ativa. Cancele a atual antes de assinar outro plano.')
+
+    const pendente = existentes.find((a) => a.status === 'PENDENTE')
+    if (pendente) {
+      throw new RecusaDeRegra(
+        `Você já tem um checkout pendente do plano ${pendente.plano.nome}. ` +
+          'Conclua ou cancele esse checkout antes de assinar outro plano.',
+      )
+    }
+
+    const paga = existentes.find((a) => a.plano.precoMensal > 0)
+    if (paga) {
+      throw new RecusaDeRegra(
+        `Você já tem uma assinatura ${paga.status === 'PAUSADA' ? 'pausada' : 'ativa'} ` +
+          `do plano ${paga.plano.nome}. Cancele a atual antes de assinar outro plano.`,
+      )
+    }
+
+    // Só sobra Gratuito (ATIVA/PAUSADA de preço zero), ou linha nenhuma —
+    // quem cancelou e venceu, ou quem é anterior à linha do cadastro.
+    const gratuitas = existentes.filter((a) => a.plano.precoMensal === 0)
 
     if (plano.precoMensal === 0) {
+      const atual = gratuitas.find((a) => a.planoId === planoId)
+      // Já está neste plano: devolver o que existe em vez de recusar um
+      // clique que não muda nada — e sem criar uma segunda linha.
+      if (atual) return atual
+      if (gratuitas.length > 0) {
+        throw new RecusaDeRegra('Você já está no plano Gratuito.')
+      }
       return prisma.assinatura.create({
         data: { usuarioId, planoId, status: 'ATIVA', periodoInicio: new Date() },
         include: { plano: true },
       })
     }
 
+    /*
+     * A ordem importa: o gateway primeiro, o banco depois.
+     *
+     * Se o Mercado Pago recusar ou cair, nada foi escrito e o Gratuito
+     * continua exatamente como estava. Cancelar o Gratuito antes de saber
+     * se o checkout existe trocaria uma falha transitória do gateway pela
+     * perda do plano que a pessoa já tinha.
+     */
     const preapproval = await mpPreApproval.create({
       body: {
         reason: `VIU ${plano.nome} - ${plano.tipo}`,
@@ -91,20 +144,61 @@ export class AssinaturaService {
       },
     })
 
-    const assinatura = await prisma.assinatura.create({
-      data: {
-        usuarioId,
-        planoId,
-        status: 'PENDENTE',
-        mpPreapprovalId: preapproval.id ?? undefined,
-        renovacaoAutomatica: true,
-      },
-      include: { plano: true },
-    })
+    try {
+      const assinatura = await prisma.$transaction(async (tx) => {
+        if (gratuitas.length > 0) {
+          /*
+           * O Gratuito é encerrado na mesma transação que cria a paga:
+           * ATIVA/PAUSADA → CANCELADA, transição que a máquina de estados já
+           * permite. O `status` no `where` é o CAS — dois cliques de upgrade
+           * simultâneos disputam as mesmas linhas, o segundo encontra zero
+           * linhas para encerrar e a transação dele inteira volta atrás,
+           * em vez de nascerem dois checkouts pendentes.
+           */
+          const { count } = await tx.assinatura.updateMany({
+            where: {
+              id: { in: gratuitas.map((g) => g.id) },
+              status: { in: ['ATIVA', 'PAUSADA'] },
+            },
+            data: { status: 'CANCELADA', renovacaoAutomatica: false },
+          })
+          if (count !== gratuitas.length) {
+            throw new RecusaDeRegra(
+              'Sua assinatura mudou enquanto o checkout era criado. Atualize a página e tente de novo.',
+            )
+          }
+        }
 
-    return {
-      ...assinatura,
-      checkoutUrl: (preapproval as any).init_point ?? null,
+        return tx.assinatura.create({
+          data: {
+            usuarioId,
+            planoId,
+            status: 'PENDENTE',
+            mpPreapprovalId: preapproval.id ?? undefined,
+            renovacaoAutomatica: true,
+          },
+          include: { plano: true },
+        })
+      })
+
+      return {
+        ...assinatura,
+        checkoutUrl: (preapproval as any).init_point ?? null,
+      }
+    } catch (erro) {
+      /*
+       * A transação voltou atrás — o Gratuito está intacto —, mas o
+       * preapproval existe no gateway. Cancelar é best-effort: se nem isso
+       * der, ele fica `pending` sem linha local, e o webhook dele é tratado
+       * como não vinculado (ver `handleWebhookAssinatura`). O erro que a
+       * pessoa lê é o da transação, não o da limpeza.
+       */
+      if (preapproval.id) {
+        await mpPreApproval
+          .update({ id: preapproval.id, body: { status: 'cancelled' } })
+          .catch(() => {})
+      }
+      throw erro
     }
   }
 
@@ -112,7 +206,14 @@ export class AssinaturaService {
     const assinatura = await prisma.assinatura.findUnique({ where: { id } })
     if (!assinatura) throw new Error('Assinatura não encontrada')
     if (assinatura.usuarioId !== usuarioId) throw new Error('Acesso negado')
-    if (!['ATIVA', 'PAUSADA'].includes(assinatura.status)) {
+    /*
+     * PENDENTE também cancela: é o checkout que a pessoa abriu e não
+     * concluiu (PENDENTE → CANCELADA já é transição válida). Sem esta saída,
+     * quem desistia do upgrade ficava preso — o checkout pendente barrava
+     * qualquer assinatura nova e não havia botão que o encerrasse.
+     * Cancelar devolve a pessoa ao Gratuito, que é o piso da conta.
+     */
+    if (!['ATIVA', 'PAUSADA', 'PENDENTE'].includes(assinatura.status)) {
       throw new Error('Esta assinatura não pode ser cancelada agora. Atualize a página e confira o status dela.')
     }
 
@@ -140,7 +241,12 @@ export class AssinaturaService {
      * período pago pela frente — plano gratuito, ou assinatura que nunca
      * chegou a ter data — não há o que preservar e ela encerra na hora.
      */
-    const aindaPago = assinatura.periodoFim !== null && assinatura.periodoFim > new Date()
+    // Só ATIVA tem período pago para preservar; PENDENTE nunca pagou e
+    // encerra na hora, mesmo que alguma data tenha sido gravada nela.
+    const aindaPago =
+      assinatura.status === 'ATIVA' &&
+      assinatura.periodoFim !== null &&
+      assinatura.periodoFim > new Date()
 
     return prisma.assinatura.update({
       where: { id },
