@@ -64,6 +64,30 @@ describe('piloto com comercial só para ADM', () => {
       expect(res.statusCode).toBe(200)
     }
   })
+  /*
+   * A flag precisa chegar ao front: sem ela, desligar o piloto no servidor
+   * liberava a API e a interface continuava escondendo o financeiro de
+   * quem não é ADM (o front decidia só pelo papel).
+   */
+  it('/auth/me expõe financeiroApenasAdmin=true no piloto', async () => {
+    vi.mocked(prisma.usuario.findUnique).mockResolvedValue({ ...DESIGNER, avatar: null } as any)
+    const res = await app.inject({ method: 'GET', url: '/auth/me', headers: { authorization: `Bearer ${await makeToken(DESIGNER)}`, ...ORIGIN } })
+    expect(res.statusCode).toBe(200)
+    expect(res.json().data.financeiroApenasAdmin).toBe(true)
+  })
+  it('/auth/me expõe financeiroApenasAdmin=false e a API libera o designer', async () => {
+    env.FINANCEIRO_APENAS_ADMIN = false
+    try {
+      vi.mocked(prisma.usuario.findUnique).mockResolvedValue({ ...DESIGNER, avatar: null } as any)
+      const me = await app.inject({ method: 'GET', url: '/auth/me', headers: { authorization: `Bearer ${await makeToken(DESIGNER)}`, ...ORIGIN } })
+      expect(me.statusCode).toBe(200)
+      expect(me.json().data.financeiroApenasAdmin).toBe(false)
+      const faturas = await app.inject({ method: 'GET', url: '/faturas', headers: { authorization: `Bearer ${await makeToken(DESIGNER)}`, ...ORIGIN } })
+      expect(faturas.statusCode).toBe(200)
+    } finally {
+      env.FINANCEIRO_APENAS_ADMIN = true
+    }
+  })
   it('contagem de avisos exclui financeiro para o cliente', async () => {
     const res = await app.inject({ method: 'GET', url: '/notificacoes', headers: { authorization: `Bearer ${await makeToken(CLIENTE)}`, ...ORIGIN } })
     expect(res.statusCode).toBe(200)

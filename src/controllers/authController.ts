@@ -10,6 +10,7 @@ import {
   lerTokenDaRequisicao,
 } from '../utils/authCookies.js'
 import { erroInterno } from '../utils/erroInterno.js'
+import { comFlagFinanceiro } from '../middleware/financeiroMiddleware.js'
 
 const passwordResetService = new PasswordResetService()
 const usuarioService = new UsuarioService()
@@ -97,7 +98,7 @@ export async function refreshTokenHandler(request: FastifyRequest, reply: Fastif
 
     // Sem token no corpo: um XSS que chamasse /auth/refresh levaria embora um
     // par de tokens de longa duração, anulando o ganho do HttpOnly.
-    reply.send({ data: { usuario }, success: true })
+    reply.send({ data: { usuario: comFlagFinanceiro(usuario) }, success: true })
   } catch (error: any) {
     // Não apagar cookies: outra requisição ou aba pode ter renovado a sessão.
     // Só uma credencial realmente recusada é 401. Falhas de banco/storage são
@@ -160,7 +161,7 @@ export async function twoFactorLoginHandler(request: FastifyRequest, reply: Fast
       await usuarioService.completeTwoFactorLogin(userId)
 
     definirCookiesDeSessao(reply, { token, refreshToken }, { expiresAt, refreshExpiresAt })
-    reply.send({ data: { usuario }, success: true })
+    reply.send({ data: { usuario: comFlagFinanceiro(usuario) }, success: true })
   } catch (error: any) {
     // Só a recusa conhecida viaja; o resto é falha nossa e a mensagem dela
     // pode carregar detalhe interno (banco, biblioteca) para a tela de login.
