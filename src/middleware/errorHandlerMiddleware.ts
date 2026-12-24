@@ -1,5 +1,6 @@
 import { FastifyError, FastifyReply, FastifyRequest } from 'fastify'
 import { MAX_UPLOAD_BYTES } from '../config/uploadLimits.js'
+import { contemCallbackMarketplace, urlSeguraParaLog } from '../utils/oauthLog.js'
 
 /**
  * Handler global de erros — a última rede, para o que nenhum controller pegou.
@@ -18,11 +19,12 @@ import { MAX_UPLOAD_BYTES } from '../config/uploadLimits.js'
  */
 export function setupErrorHandler(app: any) {
   app.setErrorHandler((error: FastifyError, request: FastifyRequest, reply: FastifyReply) => {
+    const oauth = contemCallbackMarketplace(request.url)
     app.log.error({
-      error: error.message,
-      stack: error.stack,
+      error: oauth ? 'Erro no callback OAuth Mercado Pago' : error.message,
+      stack: oauth ? undefined : error.stack,
       statusCode: error.statusCode,
-      url: request.url,
+      url: urlSeguraParaLog(request.url),
       method: request.method,
       ip: request.ip,
     })
@@ -37,7 +39,7 @@ export function setupErrorHandler(app: any) {
           ? `Arquivo muito grande. O máximo é ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB. Envie um arquivo menor.`
           : codigo?.startsWith('FST_')
             ? 'Confira os dados enviados e tente de novo.'
-            : error.message || 'Confira os dados enviados e tente de novo.'
+            : oauth ? 'Não foi possível conectar o Mercado Pago. Tente novamente.' : error.message || 'Confira os dados enviados e tente de novo.'
 
     return reply.status(statusCode).send({
       success: false,

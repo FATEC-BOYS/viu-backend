@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/node'
 import { env } from '../config/env.js'
+import { contemCallbackMarketplace } from '../utils/oauthLog.js'
 
 /**
  * Error tracking.
@@ -29,6 +30,13 @@ if (sentryHabilitado) {
     tracesSampleRate: 0,
     // O corpo da requisição pode conter senha, token e PII.
     sendDefaultPii: false,
+    // O URL do callback traz código e state: não envie a exceção ou breadcrumb.
+    beforeSend(event) {
+      return contemCallbackMarketplace(event.request?.url) || contemCallbackMarketplace(event.transaction) ? null : event
+    },
+    beforeBreadcrumb(breadcrumb) {
+      return contemCallbackMarketplace(breadcrumb.data?.url) || contemCallbackMarketplace(breadcrumb.message) ? null : breadcrumb
+    },
   })
 }
 

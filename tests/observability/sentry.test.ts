@@ -44,5 +44,11 @@ describe('observability/sentry', () => {
         sendDefaultPii: false,
       }),
     )
+    const config = initMock.mock.calls[0]![0] as any
+    const callback = { request: { url: 'https://api.example.test/marketplace/mercado-pago/callback?code=ficticio' } }
+    expect(config.beforeSend(callback)).toBeNull()
+    expect(config.beforeBreadcrumb({ data: { url: callback.request.url } })).toBeNull()
+    const eventoNormal = { request: { url: 'https://api.example.test/assinaturas' } }
+    expect(config.beforeSend(eventoNormal)).toBe(eventoNormal)
   })
 })

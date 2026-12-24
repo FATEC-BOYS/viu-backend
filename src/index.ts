@@ -46,6 +46,7 @@ import { auditLogMiddleware } from './middleware/auditLogMiddleware.js'
 import { auditLogService } from './services/auditLogService.js'
 import { env, origensPermitidas } from './config/env.js'
 import { MAX_UPLOAD_BYTES } from './config/uploadLimits.js'
+import { urlSeguraParaLog } from './utils/oauthLog.js'
 
 const __filename = fileURLToPath(import.meta.url)
 
@@ -61,9 +62,7 @@ export async function buildServer() {
           return {
             method: request.method,
             // O callback traz um código OAuth transitório: nunca logue sua query.
-            url: request.url?.startsWith('/marketplace/mercado-pago/callback?')
-              ? '/marketplace/mercado-pago/callback'
-              : request.url,
+            url: urlSeguraParaLog(request.url),
             hostname: request.hostname,
             remoteAddress: request.ip,
             requestId: request.id,
