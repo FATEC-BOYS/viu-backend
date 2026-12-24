@@ -8,6 +8,7 @@ vi.mock('../../src/database/client.js', async () => {
 
 import prisma from '../../src/database/client.js'
 import { env } from '../../src/config/env.js'
+import { diagnosticoOAuthMarketplace } from '../../src/utils/oauthLog.js'
 import {
   cifrarCredencial, decifrarCredencial, statusMarketplace,
   iniciarMarketplace, concluirMarketplace,
@@ -150,6 +151,44 @@ describe('OAuth Mercado Pago em ambiente de teste', () => {
     const { state } = await preparar()
     fakeFetch.mockResolvedValue(new Response('segredo-ficticio', { status: 400 }))
     await expect(concluirMarketplace(ID, state, 'codigo')).rejects.toThrow('HTTP 400')
+    expect(db.mercadoPagoVinculo.create).not.toHaveBeenCalled()
+  })
+
+  it('registra apenas HTTP e código permitido, sem mensagem ou segredos do provedor', async () => {
+    const { state } = await preparar()
+    fakeFetch.mockResolvedValue(new Response(JSON.stringify({ error: 'invalid_grant', error_description: 'segredo-ficticio' }), { status: 400 }))
+    const erro = await concluirMarketplace(ID, state, 'codigo').catch(e => e)
+    expect(diagnosticoOAuthMarketplace(erro)).toEqual({ oauthMotivo: 'provedor_recusou', httpStatus: 400, codigoProvedor: 'invalid_grant' })
+    expect(JSON.stringify(diagnosticoOAuthMarketplace(erro))).not.toContain('segredo-ficticio')
+  })
+
+  it('não registra códigos arbitrários devolvidos pelo provedor', async () => {
+    const { state } = await preparar()
+    fakeFetch.mockResolvedValue(new Response(JSON.stringify({ error: 'segredo-ficticio' }), { status: 401 }))
+    const erro = await concluirMarketplace(ID, state, 'codigo').catch(e => e)
+    expect(diagnosticoOAuthMarketplace(erro)).toEqual({ oauthMotivo: 'provedor_recusou', httpStatus: 401, codigoProvedor: 'unknown' })
+  })
+
+  it('distingue resposta inválida, sem incluir valores de campos', async () => {
+    const { state } = await preparar()
+    fakeFetch.mockResolvedValue(new Response(JSON.stringify({ ...token, expires_in: 'segredo-ficticio' })))
+    const erro = await concluirMarketplace(ID, state, 'codigo').catch(e => e)
+    expect(diagnosticoOAuthMarketplace(erro)).toEqual({ oauthMotivo: 'resposta_campos_invalidos', camposInvalidos: ['expires_in'] })
+  })
+
+  it('classifica credencial real sem gravar vínculo', async () => {
+    const { state } = await preparar()
+    fakeFetch.mockResolvedValue(new Response(JSON.stringify({ ...token, live_mode: true })))
+    const erro = await concluirMarketplace(ID, state, 'codigo').catch(e => e)
+    expect(diagnosticoOAuthMarketplace(erro)).toEqual({ oauthMotivo: 'token_real_recusado' })
+    expect(db.mercadoPagoVinculo.create).not.toHaveBeenCalled()
+  })
+
+  it('classifica escopos insuficientes sem gravar segredo ou escopo bruto', async () => {
+    const { state } = await preparar()
+    fakeFetch.mockResolvedValue(new Response(JSON.stringify({ ...token, scope: 'read segredo-ficticio' })))
+    const erro = await concluirMarketplace(ID, state, 'codigo').catch(e => e)
+    expect(diagnosticoOAuthMarketplace(erro)).toEqual({ oauthMotivo: 'escopo_insuficiente', permissoes: { write: false, offlineAccess: false, readOuPayments: true } })
     expect(db.mercadoPagoVinculo.create).not.toHaveBeenCalled()
   })
 

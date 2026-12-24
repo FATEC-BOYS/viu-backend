@@ -3,6 +3,7 @@ import { authenticate } from '../middleware/authMiddleware.js'
 import { env } from '../config/env.js'
 import { iniciarMarketplace, concluirMarketplace, statusMarketplace } from '../services/mercadoPagoMarketplaceService.js'
 import { RecusaDeRegra } from '../utils/recusaDeRegra.js'
+import { diagnosticoOAuthMarketplace } from '../utils/oauthLog.js'
 
 type UsuarioRequest = FastifyRequest & { usuario?: { id: string; tipo: string; impersonadoPor?: string | null } }
 
@@ -60,14 +61,14 @@ export async function mercadoPagoMarketplaceRoutes(app: FastifyInstance) {
     const negado = query.error === 'access_denied' && query.code === undefined
     const autorizado = typeof query.code === 'string' && query.code.length > 0 && query.error === undefined
     if (typeof query.state !== 'string' || !query.state || (!negado && !autorizado)) {
-      return reply.redirect(303, destino('erro'))
+      return reply.redirect(destino('erro'), 303)
     }
     try {
       const status = await concluirMarketplace(id, query.state, negado ? null : query.code as string)
-      return reply.redirect(303, destino(status))
-    } catch {
-      request.log.warn('Vínculo Mercado Pago não concluído')
-      return reply.redirect(303, destino('erro'))
+      return reply.redirect(destino(status), 303)
+    } catch (erro) {
+      request.log.warn(diagnosticoOAuthMarketplace(erro), 'Vínculo Mercado Pago não concluído')
+      return reply.redirect(destino('erro'), 303)
     }
   })
 }

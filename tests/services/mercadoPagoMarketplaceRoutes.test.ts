@@ -67,6 +67,14 @@ describe('rotas de vínculo Mercado Pago', () => {
     expect(concluirMarketplace).toHaveBeenCalledWith('designer-teste', 's', 'c')
   })
 
+  it('callback falho redireciona sem expor erro ou segredos', async () => {
+    vi.mocked(concluirMarketplace).mockRejectedValue(new Error('segredo-ficticio'))
+    const res = await app.inject({ method: 'GET', url: base + '/callback?state=s&code=c', headers: designer })
+    expect(res.statusCode).toBe(303)
+    expect(res.headers.location).toBe(new URL('/perfil?mercadoPago=erro', env.FRONTEND_URL).toString())
+    expect(res.body).not.toContain('segredo-ficticio')
+  })
+
   it('callback ambíguo não troca código', async () => {
     const res = await app.inject({ method: 'GET', url: base + '/callback?state=s&code=c&error=access_denied', headers: designer })
     expect(res.statusCode).toBe(303)
