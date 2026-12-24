@@ -1135,3 +1135,23 @@ model MercadoPagoOAuthEstado {
   @@index([expiraEm])
   @@map("mercado_pago_oauth_estados")
 }
+
+
+// Piloto isolado: nunca lança crédito, fatura, saque ou saldo real.
+model MarketplaceCheckoutTeste {
+  projetoId     String   @id
+  designerId    String
+  clienteId     String
+  vendedorMpId  String
+  compradorMpId String
+  valor         Int
+  status        String   @default("CRIANDO")
+  preferenceId  String?  @unique
+  checkoutUrl   String?
+  pagamentoMpId String?  @unique
+  expiraEm      DateTime
+  criadoEm      DateTime @default(now())
+  atualizadoEm  DateTime @updatedAt
+
+  @@map("marketplace_checkouts_teste")
+}
