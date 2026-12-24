@@ -1,4 +1,4 @@
-CREATE TABLE "marketplace_checkouts_teste" (
+CREATE TABLE IF NOT EXISTS "marketplace_checkouts_teste" (
     "projetoId" TEXT NOT NULL,
     "designerId" TEXT NOT NULL,
     "clienteId" TEXT NOT NULL,
@@ -14,5 +14,5 @@ CREATE TABLE "marketplace_checkouts_teste" (
     "atualizadoEm" TIMESTAMP(3) NOT NULL,
     CONSTRAINT "marketplace_checkouts_teste_pkey" PRIMARY KEY ("projetoId")
 );
-CREATE UNIQUE INDEX "marketplace_checkouts_teste_preferenceId_key" ON "marketplace_checkouts_teste"("preferenceId");
-CREATE UNIQUE INDEX "marketplace_checkouts_teste_pagamentoMpId_key" ON "marketplace_checkouts_teste"("pagamentoMpId");
+CREATE UNIQUE INDEX IF NOT EXISTS "marketplace_checkouts_teste_preferenceId_key" ON "marketplace_checkouts_teste"("preferenceId");
+CREATE UNIQUE INDEX IF NOT EXISTS "marketplace_checkouts_teste_pagamentoMpId_key" ON "marketplace_checkouts_teste"("pagamentoMpId");
