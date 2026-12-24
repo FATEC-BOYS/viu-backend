@@ -152,14 +152,33 @@ export class AssinaturaService {
   }
 
   async handleWebhookAssinatura(preapprovalId: string) {
-    const preapproval = await mpPreApproval.get({ id: preapprovalId })
+    let preapproval: Awaited<ReturnType<typeof mpPreApproval.get>>
+    try {
+      preapproval = await mpPreApproval.get({ id: preapprovalId })
+    } catch (erro) {
+      // O simulador usa um ID fictício. Só é seguro reconhecer o 404 como
+      // ignorado se também não existir uma assinatura local com esse ID.
+      // Uma assinatura conhecida, erro de autenticação ou falha transitória
+      // continua em ERRO para o gateway reenviar a notificação.
+      if ((erro as { status?: number })?.status === 404) {
+        const existente = await prisma.assinatura.findUnique({
+          where: { mpPreapprovalId: preapprovalId },
+        })
+        if (!existente) {
+          throw new WebhookIgnoradoError(`Preapproval ${preapprovalId} inexistente no gateway e no VIU`)
+        }
+      }
+      throw erro
+    }
     const novoStatus = MP_STATUS_MAP[preapproval.status ?? ''] ?? 'PENDENTE'
 
     const assinatura = await prisma.assinatura.findUnique({
       where: { mpPreapprovalId: preapprovalId },
       include: { plano: true },
     })
-    if (!assinatura) return
+    // A criação no gateway antecede a gravação local. Não descarte um
+    // recurso real que chegou antes de essa gravação terminar.
+    if (!assinatura) throw new Error(`Preapproval ${preapprovalId} ainda não vinculado ao VIU`)
 
     /*
      * Valor/moeda do preapproval conferidos contra o plano antes de ativar:
