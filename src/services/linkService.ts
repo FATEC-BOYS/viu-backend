@@ -136,6 +136,38 @@ export class LinkService {
     return link.arteId!
   }
 
+  /**
+   * Quem o designer apontou como cliente da arte que este link abre.
+   *
+   * Vale para link só-leitura: a permissão do link governa comentário, e
+   * entrar serve também para aprovar, que não depende dela.
+   */
+  async clienteDoToken(token: string) {
+    const link = await prisma.linkCompartilhado.findUnique({
+      where: { token },
+      include: {
+        arte: {
+          select: {
+            nome: true,
+            projeto: {
+              select: {
+                cliente: {
+                  select: {
+                    id: true, nome: true, email: true, tipo: true,
+                    ativo: true, excluidoEm: true, twoFactorEnabled: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    })
+    if (!link) throw new LinkIndisponivelError('NAO_ENCONTRADO', 'Este link não vale mais. Confira o endereço ou peça um novo.')
+    this.assertLinkValid(link)
+    return { linkId: link.id, arteNome: link.arte!.nome, cliente: link.arte!.projeto.cliente }
+  }
+
   async listLinks(userId: string, isAdmin: boolean) {
     const where = isAdmin ? {} : {
       arte: { projeto: { OR: [{ designerId: userId }, { clienteId: userId }] } },

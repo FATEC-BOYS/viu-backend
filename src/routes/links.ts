@@ -1,6 +1,6 @@
 import { criarSugestaoAjustes } from '../controllers/ajustesController.js'
 import { criarRascunhoAudio } from '../controllers/audioRascunhoController.js'
-import { FastifyInstance } from 'fastify'
+import { FastifyInstance, FastifyRequest } from 'fastify'
 import { LinkService, LinkIndisponivelError } from '../services/linkService.js'
 import { erroInterno } from '../utils/erroInterno.js'
 import {
@@ -19,6 +19,10 @@ import { authenticate } from '../middleware/authMiddleware.js'
 import { chaveDoComentario } from '../utils/rateLimitComentario.js'
 import { validateAudioUpload } from '../middleware/fileUploadMiddleware.js'
 import { requireEmailVerificado } from '../middleware/emailVerificadoMiddleware.js'
+import { validateBody } from '../middleware/validationMiddleware.js'
+import { EntrarComCodigoSchema } from '../schemas/validation.js'
+import { enviarCodigoHandler, entrarComCodigoHandler } from '../controllers/codigoAcessoController.js'
+import { recusarOrigemEstranha } from './auth.js'
 
 export async function linksRoutes(fastify: FastifyInstance) {
   fastify.post('/links/:token/feedbacks/ajustes/rascunho', {
@@ -30,6 +34,26 @@ export async function linksRoutes(fastify: FastifyInstance) {
     config: { rateLimit: { max: 10, timeWindow: '1 hour', keyGenerator: chaveDoComentario } },
     preHandler: [authenticate, validateAudioUpload],
   }, criarRascunhoAudio)
+
+  /*
+   * A entrada do cliente: ele prova que é dono do e-mail que o designer
+   * cadastrou, sem senha. Públicas por definição — ainda não há sessão.
+   *
+   * O teto daqui é por IP e link. O que protege a conta de verdade mora no
+   * banco (tentativas por código, códigos por hora e por dia), porque IP troca.
+   */
+  const chaveDoAcesso = (request: FastifyRequest) =>
+    `acesso:${request.ip}:${(request.params as { token?: string })?.token ?? ''}`
+
+  fastify.post('/links/:token/acesso/codigo', {
+    config: { rateLimit: { max: 5, timeWindow: '15 minutes', keyGenerator: chaveDoAcesso } },
+    preHandler: [recusarOrigemEstranha],
+  }, enviarCodigoHandler)
+
+  fastify.post('/links/:token/acesso/entrar', {
+    config: { rateLimit: { max: 15, timeWindow: '15 minutes', keyGenerator: chaveDoAcesso } },
+    preHandler: [recusarOrigemEstranha, validateBody(EntrarComCodigoSchema)],
+  }, entrarComCodigoHandler)
 
   fastify.post('/links', {
     // 20 links por hora — geração massiva de links é um vetor de crawling

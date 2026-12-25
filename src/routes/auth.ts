@@ -55,7 +55,7 @@ import {
  * É a mesma guarda do authMiddleware, aplicada às rotas de auth que não
  * passam por ele.
  */
-async function recusarOrigemEstranha(
+export async function recusarOrigemEstranha(
   request: FastifyRequest,
   reply: import('fastify').FastifyReply,
 ): Promise<void> {
