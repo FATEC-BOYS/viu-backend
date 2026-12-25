@@ -206,8 +206,46 @@ export async function reconciliarCheckoutTeste(paymentId: string, esperado?: str
   return atualizado?.pagamentoMpId === paymentId ? 'duplicado' : 'revisar'
 }
 
+type RegistroTeste = (resumo: { pagamentos: string[]; pedido: string }) => void
+
+async function diagnosticarTentativa(projetoId: string, access: string, resultados: unknown[], registrar: RegistroTeste) {
+  // Somente categorias fixas. Nunca registrar payload, URLs, identificadores ou mensagens do provedor.
+  const pagamentos = resultados.map(item => {
+    const p = item as { external_reference?: unknown; status?: unknown; status_detail?: unknown }
+    if (p?.external_reference !== prefixo + projetoId) return 'referencia_divergente'
+    switch (p.status) {
+      case 'approved': case 'pending': case 'in_process': case 'cancelled': case 'refunded': case 'charged_back':
+        return p.status
+      case 'rejected':
+        switch (p.status_detail) {
+          case 'cc_rejected_bad_filled_security_code': case 'cc_rejected_high_risk':
+          case 'cc_rejected_insufficient_amount': case 'cc_rejected_other_reason':
+          case 'cc_rejected_max_attempts': case 'cc_rejected_duplicated_payment':
+            return p.status_detail
+          default: return 'rejected'
+        }
+      default: return 'outro'
+    }
+  })
+  let pedido = 'consulta_indisponivel'
+  try {
+    const c = await prisma.marketplaceCheckoutTeste.findUnique({ where: { projetoId } })
+    if (c?.preferenceId) {
+      const busca = await mp('/merchant_orders/search?preference_id=' + encodeURIComponent(c.preferenceId), access)
+      if (Array.isArray(busca.elements)) {
+        const ordens = busca.elements.filter(o => o?.preference_id === c.preferenceId)
+        if (!busca.elements.length) pedido = 'sem_pedido'
+        else if (!ordens.length) pedido = 'preferencia_divergente'
+        else if (ordens.some(o => Array.isArray(o.payments) && o.payments.length)) pedido = 'com_pagamento'
+        else if (ordens.every(o => Array.isArray(o.payments))) pedido = 'sem_pagamento'
+      }
+    }
+  } catch { /* a consulta auxiliar não determina o status financeiro */ }
+  registrar({ pagamentos, pedido })
+}
+
 // Consulta explícita. Não cria preferências nem aceita IDs enviados pelo navegador.
-export async function conferirCheckoutTeste(projetoId: string, usuarioId: string, tipo: string) {
+export async function conferirCheckoutTeste(projetoId: string, usuarioId: string, tipo: string, registrar?: RegistroTeste) {
   exigirTeste()
   const atual = await statusCheckoutTeste(projetoId, usuarioId, tipo)
   if (atual.status !== 'ABERTO' && atual.status !== 'EXPIRADO') return atual
@@ -215,6 +253,9 @@ export async function conferirCheckoutTeste(projetoId: string, usuarioId: string
   const access = await acessoVendedor(p.designerId)
   const referencia = prefixo + projetoId
   const resultados = await tentativas(projetoId, access)
+  if (registrar && !resultados.some(item => item?.status === 'approved')) {
+    await diagnosticarTentativa(projetoId, access, resultados, registrar)
+  }
   const aprovados = resultados.filter(item => item?.external_reference === referencia && item.status === 'approved')
   async function revisar() {
     await prisma.marketplaceCheckoutTeste.updateMany({

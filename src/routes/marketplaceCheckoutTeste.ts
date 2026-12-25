@@ -36,7 +36,8 @@ export async function marketplaceCheckoutTesteRoutes(app: FastifyInstance) {
     const u = (req as R).usuario
     if (!u || u.impersonadoPor || !checkoutTesteAtivo()) return reply.code(403).send({ success: false })
     try {
-      const data = await conferirCheckoutTeste((req.params as { projetoId: string }).projetoId, u.id, u.tipo)
+      const data = await conferirCheckoutTeste((req.params as { projetoId: string }).projetoId, u.id, u.tipo,
+        resumo => req.log.info(resumo, 'Diagnóstico de checkout fictício'))
       req.log.info({ status: data.status }, 'Conferência do checkout de teste')
       return { success: true, data }
     } catch (erro) {
