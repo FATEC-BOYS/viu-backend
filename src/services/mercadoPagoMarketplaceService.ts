@@ -306,7 +306,7 @@ export async function renovarMarketplacePendente() {
     // Paginação por ID evita pular registros após renovar ou remover um vínculo.
     let ultimoId: string | undefined
     let renovados = 0, reconectar = 0, falhas = 0
-    while (true) {
+    for (;;) {
       const lote = await prisma.mercadoPagoVinculo.findMany({
         where: { modoTeste: false, expiraEm: { lte: new Date(Date.now() + RENOVAR_ANTES_MS) },
           ...(ultimoId ? { usuarioId: { gt: ultimoId } } : {}) },
