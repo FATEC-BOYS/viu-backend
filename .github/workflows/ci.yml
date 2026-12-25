@@ -29,6 +29,8 @@ jobs:
 
       - run: npm run lint
 
+      - run: node --test scripts/mercado-pago-preflight.test.mjs
+
       - run: npm run test:ci
 
       - run: npm run build
