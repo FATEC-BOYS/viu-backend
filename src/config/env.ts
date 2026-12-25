@@ -169,6 +169,8 @@ const envSchema = z.object({
   MP_ACCESS_TOKEN: z.string().default(''),
   MP_WEBHOOK_SECRET: z.string().default(''),
   // Vínculo de vendedores é separado da cobrança própria do VIU.
+  MP_MARKETPLACE_OAUTH_PRODUCAO: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
+  MP_MARKETPLACE_VENDEDOR_PILOTO: z.string().regex(/^([1-9]\d{0,19})?$/).default(''),
   MP_MARKETPLACE_OAUTH_ATIVO: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
   MP_MARKETPLACE_MODO_TESTE: z.enum(['true', 'false']).default('true').transform(v => v === 'true'),
   // User ID de vendedor fictício confirmado no painel. Obrigatório para compatibilidade quando live_mode não é booleano.
@@ -207,8 +209,12 @@ const envSchema = z.object({
   }
 
   if (data.MP_MARKETPLACE_OAUTH_ATIVO) {
-    if (!data.MP_MARKETPLACE_MODO_TESTE) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['MP_MARKETPLACE_MODO_TESTE'], message: 'Nesta etapa, o vínculo só pode funcionar em modo de teste.' })
+    if (!data.MP_MARKETPLACE_MODO_TESTE && (!data.MP_MARKETPLACE_OAUTH_PRODUCAO ||
+        !data.MP_MARKETPLACE_VENDEDOR_PILOTO || data.MP_MARKETPLACE_TEST_SELLER_ID ||
+        data.MP_MARKETPLACE_TEST_BUYER_ID || data.MP_MARKETPLACE_CHECKOUT_TESTE_ATIVO ||
+        data.FRONTEND_URL !== 'https://viu.sansadigital.com.br' ||
+        data.MP_MARKETPLACE_REDIRECT_URI !== 'https://viu-backend-production.up.railway.app/marketplace/mercado-pago/callback')) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['MP_MARKETPLACE_MODO_TESTE'], message: 'Configuração de OAuth do piloto de produção incompatível.' })
     }
     if (!/^\d+$/.test(data.MP_MARKETPLACE_CLIENT_ID)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['MP_MARKETPLACE_CLIENT_ID'], message: 'Informe o Client ID numérico do marketplace.' })
