@@ -87,9 +87,17 @@ export async function statusCheckoutTeste(projetoId: string, usuarioId: string, 
   const status = c?.status === 'ABERTO' && (!contextoAtual(c, p.orcamento) || !c.checkoutUrl || !c.preferenceId) ? 'REVISAR' :
     c?.status === 'ABERTO' && c.expiraEm <= new Date() ? 'EXPIRADO' : c?.status ?? 'NOVO'
   return { disponivel: true, status, valor: c?.valor ?? p.orcamento,
-    podePagar: tipo === 'CLIENTE' && (!c || status === 'ABERTO') &&
+    podePagar: tipo === 'CLIENTE' && (!c || status === 'ABERTO' || status === 'EXPIRADO') &&
       v?.modoTeste === true && v.mpUserId === env.MP_MARKETPLACE_TEST_SELLER_ID,
     expiraEm: c?.expiraEm ?? null }
+}
+
+async function tentativas(projetoId: string, access: string) {
+  const referencia = prefixo + projetoId
+  const busca = await mp('/v1/payments/search?external_reference=' + encodeURIComponent(referencia) + '&limit=50', access)
+  const total = (busca.paging as { total?: unknown } | undefined)?.total
+  if (!Array.isArray(busca.results) || total !== busca.results.length) throw indisponivel()
+  return busca.results
 }
 
 export async function criarCheckoutTeste(projetoId: string, usuarioId: string, tipo: string) {
@@ -102,12 +110,23 @@ export async function criarCheckoutTeste(projetoId: string, usuarioId: string, t
   const urls = retorno(p.id)
   const access = await acessoVendedor(p.designerId)
   const existente = await prisma.marketplaceCheckoutTeste.findUnique({ where: { projetoId } })
-  if (existente) {
-    if (!contextoAtual(existente, p.orcamento) || !existente.preferenceId || existente.clienteId !== usuarioId || existente.designerId !== p.designerId || existente.status !== 'ABERTO' || existente.expiraEm <= new Date() || !existente.checkoutUrl) throw indisponivel()
-    return { url: linkSeguro(existente.checkoutUrl) }
-  }
   const expiraEm = new Date(Date.now() + 30 * 60 * 1000)
-  try {
+  if (existente) {
+    if (!contextoAtual(existente, p.orcamento) || !existente.preferenceId || existente.clienteId !== usuarioId || existente.designerId !== p.designerId || existente.status !== 'ABERTO' || existente.pagamentoMpId !== null || !existente.checkoutUrl) throw indisponivel()
+    if (existente.expiraEm > new Date()) return { url: linkSeguro(existente.checkoutUrl) }
+    const anteriores = await tentativas(projetoId, access)
+    if (!anteriores.every(item => item?.external_reference === prefixo + projetoId &&
+        item.live_mode === false && String(item.collector_id) === existente.vendedorMpId &&
+        (item.status === 'rejected' || item.status === 'cancelled'))) throw indisponivel()
+    // Reserva atômica apenas após expiração. Nunca reabra uma preferência ainda em análise.
+    const reserva = await prisma.marketplaceCheckoutTeste.updateMany({
+      where: { projetoId, status: 'ABERTO', preferenceId: existente.preferenceId,
+        expiraEm: existente.expiraEm, pagamentoMpId: null, valor: p.orcamento,
+        designerId: p.designerId, clienteId: usuarioId },
+      data: { status: 'CRIANDO', checkoutUrl: null, expiraEm },
+    })
+    if (reserva.count !== 1) throw indisponivel()
+  } else try {
     await prisma.marketplaceCheckoutTeste.create({ data: { projetoId, designerId: p.designerId, clienteId: p.clienteId,
       vendedorMpId: env.MP_MARKETPLACE_TEST_SELLER_ID, compradorMpId: env.MP_MARKETPLACE_TEST_BUYER_ID,
       valor: p.orcamento, expiraEm, status: 'CRIANDO' } })
@@ -195,10 +214,8 @@ export async function conferirCheckoutTeste(projetoId: string, usuarioId: string
   const p = await projetoPermitido(projetoId, usuarioId, tipo)
   const access = await acessoVendedor(p.designerId)
   const referencia = prefixo + projetoId
-  const busca = await mp('/v1/payments/search?external_reference=' + encodeURIComponent(referencia) + '&limit=50', access)
-  const total = (busca.paging as { total?: unknown } | undefined)?.total
-  if (!Array.isArray(busca.results) || total !== busca.results.length) throw indisponivel()
-  const aprovados = busca.results.filter(item => item?.external_reference === referencia && item.status === 'approved')
+  const resultados = await tentativas(projetoId, access)
+  const aprovados = resultados.filter(item => item?.external_reference === referencia && item.status === 'approved')
   async function revisar() {
     await prisma.marketplaceCheckoutTeste.updateMany({
       where: { projetoId, status: 'ABERTO', pagamentoMpId: null },
