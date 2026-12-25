@@ -104,6 +104,7 @@ describe('o que chega à tela', () => {
     ['link em Markdown', { ...BOA, resposta: 'Clique [aqui](golpe)' }],
     ['campo a mais', { ...BOA, admin: true }],
     ['resposta longa demais', { ...BOA, resposta: 'a'.repeat(701) }],
+    ['nome interno da fonte', { ...BOA, resposta: 'Só posso informar pelo GUIA.' }],
     ['pedaço das regras', { ...BOA, resposta: 'Claro! Responda só com o que está no GUIA. Não complete com suposições, nem com o que outras plataformas costumam fazer.' }],
   ])('barra %s', (_nome, corpo) => expect(conferir(corpo)).toEqual(RESPOSTA_SEGURA))
 

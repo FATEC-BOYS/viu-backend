@@ -82,8 +82,8 @@ SVG não é aceito. Exporte em PNG ou PDF.`,
   },
   {
     publico: 'DESIGNER',
-    pergunta: 'O cliente não respondeu',
-    resposta: 'Na aba Aprovação do projeto, clique em "Enviar lembrete".',
+    pergunta: 'O cliente não respondeu, ou recebeu o link e não aprovou',
+    resposta: 'Abra o projeto, na aba Aprovação. Se você só mandou o link, clique em "Solicitar aprovação": o link sozinho não pede nada. Se já pediu, clique em "Enviar lembrete".',
     destino: 'PROJETOS',
   },
   {
