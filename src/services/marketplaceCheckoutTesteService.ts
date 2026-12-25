@@ -72,15 +72,22 @@ async function projetoPermitido(projetoId: string, usuarioId: string, tipo: stri
   return p
 }
 
+function contextoAtual(c: { valor: number; vendedorMpId: string; compradorMpId: string }, orcamento: number | null) {
+  return c.valor === orcamento && c.vendedorMpId === env.MP_MARKETPLACE_TEST_SELLER_ID &&
+    c.compradorMpId === env.MP_MARKETPLACE_TEST_BUYER_ID
+}
+
 export async function statusCheckoutTeste(projetoId: string, usuarioId: string, tipo: string) {
-  if (!checkoutTesteAtivo()) return { disponivel: false }
+  if (!checkoutTesteAtivo()) return { disponivel: false, status: undefined }
   const p = await projetoPermitido(projetoId, usuarioId, tipo)
   const v = await prisma.mercadoPagoVinculo.findUnique({ where: { usuarioId: p.designerId }, select: { modoTeste: true, mpUserId: true } })
   const c = await prisma.marketplaceCheckoutTeste.findUnique({ where: { projetoId } })
   if (c && (c.designerId !== p.designerId || c.clienteId !== p.clienteId)) throw indisponivel()
-  if (!c && (v?.modoTeste !== true || v.mpUserId !== env.MP_MARKETPLACE_TEST_SELLER_ID || !p.orcamento || p.orcamento <= 0)) return { disponivel: false }
-  return { disponivel: true, status: c?.status ?? 'NOVO', valor: c?.valor ?? p.orcamento,
-    podePagar: tipo === 'CLIENTE' && (!c || (c.status === 'ABERTO' && c.expiraEm > new Date())) &&
+  if (!c && (v?.modoTeste !== true || v.mpUserId !== env.MP_MARKETPLACE_TEST_SELLER_ID || !p.orcamento || p.orcamento < 100 || p.orcamento > 10000)) return { disponivel: false, status: undefined }
+  const status = c?.status === 'ABERTO' && (!contextoAtual(c, p.orcamento) || !c.checkoutUrl || !c.preferenceId) ? 'REVISAR' :
+    c?.status === 'ABERTO' && c.expiraEm <= new Date() ? 'EXPIRADO' : c?.status ?? 'NOVO'
+  return { disponivel: true, status, valor: c?.valor ?? p.orcamento,
+    podePagar: tipo === 'CLIENTE' && (!c || status === 'ABERTO') &&
       v?.modoTeste === true && v.mpUserId === env.MP_MARKETPLACE_TEST_SELLER_ID,
     expiraEm: c?.expiraEm ?? null }
 }
@@ -96,7 +103,7 @@ export async function criarCheckoutTeste(projetoId: string, usuarioId: string, t
   const access = await acessoVendedor(p.designerId)
   const existente = await prisma.marketplaceCheckoutTeste.findUnique({ where: { projetoId } })
   if (existente) {
-    if (existente.clienteId !== usuarioId || existente.designerId !== p.designerId || existente.status !== 'ABERTO' || existente.expiraEm <= new Date() || !existente.checkoutUrl) throw indisponivel()
+    if (!contextoAtual(existente, p.orcamento) || !existente.preferenceId || existente.clienteId !== usuarioId || existente.designerId !== p.designerId || existente.status !== 'ABERTO' || existente.expiraEm <= new Date() || !existente.checkoutUrl) throw indisponivel()
     return { url: linkSeguro(existente.checkoutUrl) }
   }
   const expiraEm = new Date(Date.now() + 30 * 60 * 1000)
@@ -143,11 +150,11 @@ export function pagamentoTesteConfere(payment: any, c: { projetoId: string; vend
   return String(payment?.id) === paymentId && payment?.live_mode === false &&
     String(payment?.collector_id) === c.vendedorMpId && String(payment?.payer?.id) === c.compradorMpId &&
     payment?.currency_id === 'BRL' && typeof payment?.transaction_amount === 'number' &&
-    Math.round(payment.transaction_amount * 100) === c.valor &&
+    payment.transaction_amount === c.valor / 100 && (payment.transaction_amount_refunded ?? 0) === 0 &&
     payment?.external_reference === prefixo + c.projetoId
 }
 
-export async function reconciliarCheckoutTeste(paymentId: string) {
+export async function reconciliarCheckoutTeste(paymentId: string, esperado?: string) {
   exigirTeste()
   if (!idMp.test(paymentId)) return 'ignorado'
   const vinculo = await prisma.mercadoPagoVinculo.findUnique({ where: { mpUserId: env.MP_MARKETPLACE_TEST_SELLER_ID } })
@@ -157,16 +164,52 @@ export async function reconciliarCheckoutTeste(paymentId: string) {
   const referencia = payment?.external_reference
   if (typeof referencia !== 'string' || !referencia.startsWith(prefixo)) return 'ignorado'
   const projetoId = referencia.slice(prefixo.length)
-  if (!projetoValido.test(projetoId)) return 'ignorado'
+  if (!projetoValido.test(projetoId) || (esperado && projetoId !== esperado)) return 'ignorado'
   const c = await prisma.marketplaceCheckoutTeste.findUnique({ where: { projetoId } })
   if (!c || !c.preferenceId || c.designerId !== vinculo.usuarioId || !pagamentoTesteConfere(payment, c, paymentId)) return 'ignorado'
   if (payment.status !== 'approved') return 'ignorado'
+  const projeto = await prisma.projeto.findUnique({ where: { id: projetoId } })
+  if (!projeto || projeto.designerId !== c.designerId || projeto.clienteId !== c.clienteId ||
+      !contextoAtual(c, projeto.orcamento)) return 'revisar'
+  const orderId = String((payment.order as { id?: unknown } | undefined)?.id)
+  if (!idMp.test(orderId)) return 'revisar'
+  const ordem = await mp('/merchant_orders/' + orderId, access)
+  if (String(ordem.id) !== orderId || ordem.preference_id !== c.preferenceId || ordem.cancelled === true ||
+      ordem.canceled === true || !Array.isArray(ordem.payments) ||
+      !ordem.payments.some(item => String(item?.id) === paymentId)) return 'revisar'
   // CAS impede que dois pagamentos/notificações alterem o resultado do mesmo projeto.
   const { count } = await prisma.marketplaceCheckoutTeste.updateMany({
-    where: { projetoId, status: 'ABERTO', pagamentoMpId: null },
+    where: { projetoId, preferenceId: c.preferenceId, status: 'ABERTO', pagamentoMpId: null },
     data: { status: 'APROVADO', pagamentoMpId: paymentId, checkoutUrl: null },
   })
   if (count) return 'aprovado'
   const atualizado = await prisma.marketplaceCheckoutTeste.findUnique({ where: { projetoId } })
   return atualizado?.pagamentoMpId === paymentId ? 'duplicado' : 'revisar'
+}
+
+// Consulta explícita. Não cria preferências nem aceita IDs enviados pelo navegador.
+export async function conferirCheckoutTeste(projetoId: string, usuarioId: string, tipo: string) {
+  exigirTeste()
+  const atual = await statusCheckoutTeste(projetoId, usuarioId, tipo)
+  if (atual.status !== 'ABERTO' && atual.status !== 'EXPIRADO') return atual
+  const p = await projetoPermitido(projetoId, usuarioId, tipo)
+  const access = await acessoVendedor(p.designerId)
+  const referencia = prefixo + projetoId
+  const busca = await mp('/v1/payments/search?external_reference=' + encodeURIComponent(referencia) + '&limit=50', access)
+  const total = (busca.paging as { total?: unknown } | undefined)?.total
+  if (!Array.isArray(busca.results) || total !== busca.results.length) throw indisponivel()
+  const aprovados = busca.results.filter(item => item?.external_reference === referencia && item.status === 'approved')
+  async function revisar() {
+    await prisma.marketplaceCheckoutTeste.updateMany({
+      where: { projetoId, status: 'ABERTO', pagamentoMpId: null },
+      data: { status: 'REVISAR', checkoutUrl: null },
+    })
+    return statusCheckoutTeste(projetoId, usuarioId, tipo)
+  }
+  if (aprovados.length > 1) return revisar()
+  if (aprovados.length === 1) {
+    const resultado = await reconciliarCheckoutTeste(String(aprovados[0].id), projetoId)
+    if (resultado !== 'aprovado' && resultado !== 'duplicado') return revisar()
+  }
+  return statusCheckoutTeste(projetoId, usuarioId, tipo)
 }
