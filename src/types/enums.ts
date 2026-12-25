@@ -120,6 +120,15 @@ export const StatusTarefa = {
 
 export type StatusTarefa = typeof StatusTarefa[keyof typeof StatusTarefa];
 
+// 🛟 Status do chamado de suporte
+export const StatusChamado = {
+  ABERTO: 'ABERTO',
+  EM_ATENDIMENTO: 'EM_ATENDIMENTO',
+  RESOLVIDO: 'RESOLVIDO',
+} as const;
+
+export type StatusChamado = typeof StatusChamado[keyof typeof StatusChamado];
+
 // 📋 Prioridade
 export const Prioridade = {
   BAIXA: 'BAIXA',
@@ -160,6 +169,11 @@ export const TipoNotificacao = {
   CONVITE_RECUSADO: 'CONVITE_RECUSADO',
   DISPUTA_ABERTA: 'DISPUTA_ABERTA',
   DISPUTA_RESOLVIDA: 'DISPUTA_RESOLVIDA',
+  // Os dois primeiros vão para os admins; os dois últimos, para quem pediu ajuda.
+  CHAMADO_ABERTO: 'CHAMADO_ABERTO',
+  CHAMADO_MENSAGEM: 'CHAMADO_MENSAGEM',
+  CHAMADO_RESPONDIDO: 'CHAMADO_RESPONDIDO',
+  CHAMADO_RESOLVIDO: 'CHAMADO_RESOLVIDO',
   SISTEMA: 'SISTEMA',
 } as const;
 
@@ -189,6 +203,10 @@ export const ROTULO_NOTIFICACAO: Record<TipoNotificacao, string> = {
   CONVITE_RECUSADO: 'Convite recusado',
   DISPUTA_ABERTA: 'Disputa aberta',
   DISPUTA_RESOLVIDA: 'Disputa resolvida',
+  CHAMADO_ABERTO: 'Novo chamado',
+  CHAMADO_MENSAGEM: 'Nova mensagem em chamado',
+  CHAMADO_RESPONDIDO: 'Resposta do suporte',
+  CHAMADO_RESOLVIDO: 'Chamado resolvido',
   SISTEMA: 'Sistema',
 };
 
@@ -209,6 +227,7 @@ export const EntidadeNotificacao = {
    * repetir o que a caixa de entrada já fazia: avisar e abandonar.
    */
   DISPUTA: 'DISPUTA',
+  CHAMADO: 'CHAMADO',
 } as const;
 
 export type EntidadeNotificacao = typeof EntidadeNotificacao[keyof typeof EntidadeNotificacao];

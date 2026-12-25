@@ -22,7 +22,7 @@ vi.mock('../../src/database/client.js', async () => {
 
 import prisma from '../../src/database/client.js'
 import { env } from '../../src/config/env.js'
-import { notificarAdminNovoCadastro } from '../../src/services/adminNotificacaoService.js'
+import { notificarAdminNovoCadastro, notificarAdminNovoChamado } from '../../src/services/adminNotificacaoService.js'
 
 const db = prisma as any
 const envMutavel = env as any
@@ -98,5 +98,29 @@ describe('notificarAdminNovoCadastro', () => {
 
     expect(sendMock).toHaveBeenCalledTimes(1)
     expect(sendMock.mock.calls[0][0].text).not.toContain('Total de contas')
+  })
+})
+
+describe('notificarAdminNovoChamado', () => {
+  const CHAMADO = { id: 'cchamado', assunto: 'Link <b>não abre</b>', nome: 'Maria', tipo: 'CLIENTE' }
+
+  it('leva o assunto escapado e o caminho até o chamado', async () => {
+    await notificarAdminNovoChamado(CHAMADO)
+    const email = sendMock.mock.calls[0][0]
+    expect(email.to).toBe('adm@exemplo.com')
+    expect(email.html).toContain('Link &lt;b&gt;não abre&lt;/b&gt;')
+    expect(email.html).toContain(`${env.FRONTEND_URL}/admin/suporte/cchamado`)
+    expect(email.text).toContain('Maria (Cliente)')
+  })
+
+  it('não envia sem ADMIN_NOTIFICATION_EMAIL', async () => {
+    envMutavel.ADMIN_NOTIFICATION_EMAIL = undefined
+    await notificarAdminNovoChamado(CHAMADO)
+    expect(sendMock).not.toHaveBeenCalled()
+  })
+
+  it('recusa do Resend vira erro para quem chamou logar', async () => {
+    sendMock.mockResolvedValue({ data: null, error: { message: 'domínio não verificado' } })
+    await expect(notificarAdminNovoChamado(CHAMADO)).rejects.toThrow('domínio não verificado')
   })
 })

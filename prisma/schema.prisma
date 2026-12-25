@@ -98,6 +98,9 @@ model Usuario {
   linksCompartilhados LinkCompartilhado[] @relation("LinksCriador")
   codigosAcesso       CodigoAcesso[]
 
+  chamados          Chamado[]         @relation("ChamadosUsuario")
+  chamadosMensagens ChamadoMensagem[] @relation("ChamadoMensagemAutor")
+
   equipesComoDono Equipe[]       @relation("EquipeDono")
   equipesMembro   EquipeMembro[]
 
@@ -941,6 +944,54 @@ model Disputa {
   @@index([abertaPorId])
   @@index([status])
   @@map("disputas")
+}
+
+// ====== SUPORTE ======
+
+/// Pedido de ajuda de quem usa o VIU, respondido na área do admin.
+///
+/// ABERTO: a última palavra é da pessoa, alguém do suporte precisa responder.
+/// EM_ATENDIMENTO: o suporte já respondeu. RESOLVIDO: encerrado, mas uma
+/// mensagem nova da pessoa reabre. Ver CHAMADO_TRANSITIONS.
+model Chamado {
+  id      String @id @default(dbgenerated("('c'::text || encode(gen_random_bytes(12), 'hex'::text))"))
+  assunto String
+  status  String @default("ABERTO")
+
+  /// Caminho da tela de onde o pedido saiu, sem a query string.
+  tela String?
+
+  usuarioId String
+  usuario   Usuario @relation("ChamadosUsuario", fields: [usuarioId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  mensagens ChamadoMensagem[]
+
+  resolvidoEm  DateTime?
+  criadoEm     DateTime  @default(now())
+  atualizadoEm DateTime  @default(now()) @updatedAt
+
+  @@index([usuarioId, atualizadoEm])
+  @@index([status, atualizadoEm])
+  @@map("chamados")
+}
+
+model ChamadoMensagem {
+  id    String @id @default(dbgenerated("('c'::text || encode(gen_random_bytes(12), 'hex'::text))"))
+  texto String
+
+  /// De que lado da conversa a mensagem saiu. Gravado, e não deduzido do tipo
+  /// do autor: o papel da conta pode mudar depois, o que foi dito não.
+  doSuporte Boolean @default(false)
+
+  chamadoId String
+  chamado   Chamado @relation(fields: [chamadoId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  autorId   String
+  autor     Usuario @relation("ChamadoMensagemAutor", fields: [autorId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  criadoEm DateTime @default(now())
+
+  @@index([chamadoId, criadoEm])
+  @@map("chamado_mensagens")
 }
 
 // ====== EQUIPES ======

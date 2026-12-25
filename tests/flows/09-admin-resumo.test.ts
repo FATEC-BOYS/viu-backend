@@ -38,6 +38,7 @@ beforeEach(() => {
   db.aprovacao.count.mockResolvedValueOnce(3).mockResolvedValueOnce(1)
   db.saque.count.mockResolvedValue(2)
   db.disputa.count.mockResolvedValue(1)
+  db.chamado.count.mockResolvedValue(5)
   db.$queryRaw
     .mockResolvedValueOnce([{ criados: 18, abertos: 11, com_feedback: 6, com_decisao: 3 }])
     .mockResolvedValueOnce([{ total: 4 }])
@@ -125,7 +126,7 @@ describe('GET /admin/resumo', () => {
     const { data } = (await pedir(ADMIN)).json()
 
     expect(data.funil).toEqual({ janelaDias: 7, criados: 18, abertos: 11, comFeedback: 6, comDecisao: 3 })
-    expect(data.precisaDeVoce).toEqual({ saquesPendentes: 2, disputasAbertas: 1, linksTravados: 4 })
+    expect(data.precisaDeVoce).toEqual({ saquesPendentes: 2, disputasAbertas: 1, linksTravados: 4, chamadosAbertos: 5 })
   })
 
   /** O mais velho primeiro: é quem está esperando há mais tempo. */
