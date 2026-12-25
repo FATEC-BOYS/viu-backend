@@ -28,11 +28,15 @@ jobs:
 
       - run: npm ci
 
-      # O env.ts exige banco e segredo para subir, mas a avaliação não usa nenhum
-      # dos dois: o endereço não existe e o segredo é sorteado a cada execução.
+      # O env.ts exige banco, armazenamento e segredo para subir, mas a avaliação
+      # não usa nenhum deles: os endereços não existem (.invalid é reservado) e o
+      # segredo é sorteado a cada execução.
       - name: Avaliar
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY_AVALIACAO }}
           OPENAI_ASSISTENTE_MODEL: ${{ inputs.modelo }}
           DATABASE_URL: postgresql://sem-banco.invalid/avaliacao
+          R2_ENDPOINT: https://sem-armazenamento.invalid
+          R2_ACCESS_KEY_ID: nao-usado
+          R2_SECRET_ACCESS_KEY: nao-usado
         run: JWT_SECRET="$(openssl rand -hex 32)" npm run assistente:avaliar
