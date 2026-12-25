@@ -151,3 +151,24 @@ describe('renovação explícita de link de teste expirado', () => {
     expect(db.marketplaceCheckoutTeste.updateMany.mock.invocationCallOrder[0]).toBeLessThan(fake.mock.invocationCallOrder[2])
   })
 })
+
+describe('diagnóstico seguro do checkout de teste', () => {
+  it('distingue pedido vazio sem registrar identificadores ou a resposta bruta', async () => {
+    db.marketplaceCheckoutTeste.findUnique.mockResolvedValue({...c,checkoutUrl:'url',expiraEm:new Date(0)})
+    const log = vi.fn()
+    fake.mockResolvedValueOnce(resposta(conta))
+      .mockResolvedValueOnce(resposta({paging:{total:1},results:[{...payment,status:'rejected',status_detail:'privado'}]}))
+      .mockResolvedValueOnce(resposta({elements:[{preference_id:'pref',payments:[]}]}))
+    await conferirCheckoutTeste(p.id,p.clienteId,'CLIENTE',log)
+    expect(log.mock.calls).toEqual([[{pagamentos:['rejected'],pedido:'sem_pagamento'}]])
+    expect(db.marketplaceCheckoutTeste.updateMany).not.toHaveBeenCalled()
+  })
+  it('preserva o status se a consulta ao pedido falhar', async () => {
+    db.marketplaceCheckoutTeste.findUnique.mockResolvedValue({...c,checkoutUrl:'url',expiraEm:new Date(0)})
+    const log = vi.fn()
+    fake.mockResolvedValueOnce(resposta(conta)).mockResolvedValueOnce(resposta({paging:{total:0},results:[]}))
+      .mockRejectedValueOnce(new Error('privado'))
+    expect((await conferirCheckoutTeste(p.id,p.clienteId,'CLIENTE',log)).status).toBe('EXPIRADO')
+    expect(log.mock.calls).toEqual([[{pagamentos:[],pedido:'consulta_indisponivel'}]])
+  })
+})
