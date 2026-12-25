@@ -173,6 +173,14 @@ export const TwoFactorLoginSchema = z.object({
   code: z.string().trim().min(6).max(10),
 });
 
+/** Só os dígitos importam: colar "123 456" do e-mail precisa funcionar. */
+export const EntrarComCodigoSchema = z.object({
+  codigo: z
+    .string()
+    .transform((v) => v.replace(/\D/g, ''))
+    .pipe(z.string().length(6, 'O código tem 6 números.')),
+});
+
 // ===== SCHEMAS DE PROJETO =====
 
 // Aceita tanto data pura vinda de <input type="date"> ("2026-08-20") quanto ISO

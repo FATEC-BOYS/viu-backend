@@ -96,6 +96,7 @@ model Usuario {
   disputasAbertas Disputa[]          @relation("DisputasAbertas")
 
   linksCompartilhados LinkCompartilhado[] @relation("LinksCriador")
+  codigosAcesso       CodigoAcesso[]
 
   equipesComoDono Equipe[]       @relation("EquipeDono")
   equipesMembro   EquipeMembro[]
@@ -494,6 +495,8 @@ model LinkCompartilhado {
   limiteTentativas Int?                   // null = sem limite de acessos
   acessos         Int     @default(0)     // contador de acessos ao preview
 
+  codigosAcesso CodigoAcesso[]
+
   criadoEm DateTime @default(now())
 
   @@index([token])
@@ -502,6 +505,32 @@ model LinkCompartilhado {
   @@index([expiraEm])
   @@index([revogado])
   @@map("link_compartilhado")
+}
+
+/// O código de 6 dígitos com que o cliente entra a partir do link da arte.
+///
+/// Guardamos o HMAC, não o código: com só um milhão de combinações, um hash
+/// simples seria revertido em segundos por quem lesse a tabela.
+model CodigoAcesso {
+  id String @id @default(dbgenerated("('c'::text || encode(gen_random_bytes(12), 'hex'::text))"))
+
+  codigoHash String
+  /// Quantas vezes alguém tentou acertar ESTE código.
+  tentativas Int       @default(0)
+  expiraEm   DateTime
+  /// Usado, ou substituído por um mais novo. Preenchido, não abre mais nada.
+  encerradoEm DateTime?
+
+  usuarioId String
+  usuario   Usuario           @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  linkId    String
+  link      LinkCompartilhado @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  criadoEm DateTime @default(now())
+
+  @@index([usuarioId, criadoEm])
+  @@index([linkId])
+  @@map("codigos_acesso")
 }
 
 // ====== SISTEMA DE PAGAMENTOS ======

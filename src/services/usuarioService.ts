@@ -659,6 +659,15 @@ export class UsuarioService {
   }
 
   async completeTwoFactorLogin(userId: string) {
+    return this.abrirSessao(userId)
+  }
+
+  /**
+   * Abre sessão para quem JÁ provou ser dono da conta por outro caminho — o
+   * segundo fator, ou o código enviado ao e-mail. Não confere credencial
+   * nenhuma: quem chama é responsável por ter conferido.
+   */
+  async abrirSessao(userId: string) {
     const usuario = await prisma.usuario.findUnique({
       where: { id: userId },
       select: {
