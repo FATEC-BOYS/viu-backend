@@ -131,6 +131,18 @@ const envSchema = z.object({
   // Opcional: define o domínio do cookie para compartilhá-lo entre subdomínios.
   COOKIE_DOMAIN: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(),
+  /**
+   * Liga o chat de ajuda (Winkie e Abigail).
+   *
+   * Sozinha não basta: sem chave e sem modelo o chat continua desligado, e a
+   * Ajuda abre chamado direto. Não derruba a subida de propósito — chat de
+   * ajuda mal configurado não é motivo para tirar o VIU do ar.
+   */
+  ASSISTENTE_ATIVO: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  OPENAI_ASSISTENTE_MODEL: z.string().trim().default(''),
+  // Tetos de custo: por pessoa, e do VIU inteiro.
+  ASSISTENTE_MAX_POR_HORA: z.coerce.number().int().positive().default(20),
+  ASSISTENTE_MAX_DIA_TOTAL: z.coerce.number().int().positive().default(500),
   RESEND_API_KEY: z.string().optional(),
   // Sem DSN o SDK não sobe — error tracking é opt-in por ambiente.
   SENTRY_DSN: z.string().optional(),
