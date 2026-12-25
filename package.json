@@ -19,7 +19,8 @@
     "lint:fix": "eslint src --ext .ts --fix",
     "typecheck": "tsc --noEmit",
     "test:ci": "vitest run",
-    "test:db": "bash scripts/pg-test.sh"
+    "test:db": "bash scripts/pg-test.sh",
+    "assistente:avaliar": "tsx scripts/avaliar-assistente.ts"
   },
   "keywords": [
     "viu",

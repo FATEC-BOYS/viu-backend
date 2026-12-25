@@ -55,6 +55,8 @@ describe('o texto dos termos', () => {
     expect(TEXTO_TERMOS).toMatch(/endereço de IP/i)
     expect(TEXTO_TERMOS).toMatch(/link encaminhado/i)
     expect(TEXTO_TERMOS).toMatch(/taxa do plano/i)
+    // Transcrição, ajustes, leitura em voz alta e chat saem do VIU.
+    expect(TEXTO_TERMOS).toMatch(/provedor de inteligência artificial recebe/i)
   })
 
   it('não promete o que o VIU não faz', () => {

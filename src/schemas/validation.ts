@@ -294,6 +294,15 @@ export const AbrirChamadoRequestSchema = z.object({
 
 export const MensagemChamadoRequestSchema = z.object({ mensagem: mensagemDeChamado }).strict()
 
+/** A conversa vem inteira do navegador a cada pergunta: nada dela é guardado. */
+export const PerguntaAoAssistenteSchema = z.object({
+  mensagens: z.array(z.object({
+    de: z.enum(['pessoa', 'assistente']),
+    texto: z.string().trim().min(1, 'Escreva a sua pergunta.')
+      .max(800, 'A mensagem ficou longa. Conte em menos palavras ou abra um chamado.'),
+  }).strict()).min(1).max(12),
+}).strict().refine((c) => c.mensagens.at(-1)?.de === 'pessoa', { message: 'Escreva a sua pergunta.' })
+
 export const StatusChamadoRequestSchema = z.object({
   status: z.enum(['ABERTO', 'EM_ATENDIMENTO', 'RESOLVIDO']),
 }).strict()
