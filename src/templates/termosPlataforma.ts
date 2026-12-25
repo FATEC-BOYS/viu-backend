@@ -33,7 +33,7 @@ import { createHash } from 'crypto'
  * esta pessoa aceitou". Sobe a cada mudança de redação — dois textos
  * diferentes sob o mesmo identificador destroem justamente isso.
  */
-export const TERMOS_VERSAO = 'termos-plataforma@1'
+export const TERMOS_VERSAO = 'termos-plataforma@2'
 
 /** O texto ainda não passou por advogado. Vira `true` numa versão futura. */
 export const TERMOS_REVISADOS_JURIDICAMENTE = false
@@ -156,7 +156,12 @@ pelo canal de contato publicado no produto.
 obrigação legal exigir — entre isso, os registros de aceite e de pagamento.
 
 9.5. Compartilhamos dados apenas com quem opera o serviço: provedor de
-hospedagem, de armazenamento de arquivos, de envio de e-mail e de pagamento.
+hospedagem, de armazenamento de arquivos, de envio de e-mail, de pagamento e de
+inteligência artificial.
+
+9.6. O provedor de inteligência artificial recebe apenas o necessário para cada
+recurso: os áudios, para transcrever; os comentários, para sugerir ajustes ou
+ler em voz alta; e a conversa com o chat de ajuda, para responder.
 
 
 10. ENCERRAMENTO
