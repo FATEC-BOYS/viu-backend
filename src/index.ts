@@ -271,7 +271,8 @@ if (process.argv[1] === __filename) {
         renovando = true
         try {
           const resultado = await renovarMarketplacePendente()
-          if (resultado !== 'ignorado') app.log.info({ resultado }, 'Renovação OAuth Mercado Pago (teste)')
+          if (typeof resultado === 'object' && resultado.falhas > 0) app.log.warn({ resultado }, 'Renovação OAuth Mercado Pago com falhas')
+          else if (resultado !== 'ignorado') app.log.info({ resultado }, 'Renovação OAuth Mercado Pago')
         } catch (erro) {
           app.log.warn(diagnosticoOAuthMarketplace(erro), 'Renovação OAuth Mercado Pago não concluída')
         } finally { renovando = false }
@@ -283,7 +284,8 @@ if (process.argv[1] === __filename) {
           process.exit(1)
         }
         app.log.info(`Servidor iniciado em ${address}`)
-        if (env.MP_MARKETPLACE_OAUTH_ATIVO && env.MP_MARKETPLACE_MODO_TESTE && env.MP_MARKETPLACE_TEST_SELLER_ID) {
+        if (env.MP_MARKETPLACE_OAUTH_ATIVO && (env.MP_MARKETPLACE_OAUTH_PRODUCAO_ATIVO ||
+            (env.MP_MARKETPLACE_MODO_TESTE && env.MP_MARKETPLACE_TEST_SELLER_ID))) {
           void revisarVinculos()
           timerRenovacao = setInterval(() => { void revisarVinculos() }, 60 * 60 * 1000)
           timerRenovacao.unref()
