@@ -9,7 +9,7 @@ import { uploadFile, deleteFile } from '../../src/utils/storage.js'
 import { ArteVersaoService } from '../../src/services/arteVersaoService.js'
 const service = new ArteVersaoService()
 const atual = { id: 'art1', versao: 1, status: 'EM_ANALISE', arquivo: 'original.png', tipo: 'image/png', tamanho: 1n, autorId: 'd1', criadoEm: new Date() }
-const subir = () => service.criarVersao({ arteId: 'art1', buffer: Buffer.from('x'), filename: 'capa.png', mimetype: 'image/png', size: 1, criadoPorId: 'd1' })
+const subir = (feedbackIds?: string[]) => service.criarVersao({ arteId: 'art1', buffer: Buffer.from('x'), filename: 'capa.png', mimetype: 'image/png', size: 1, criadoPorId: 'd1', feedbackIds })
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(prisma.arte.findUnique).mockResolvedValue(atual as any)
@@ -52,4 +52,83 @@ it('não restaura um arquivo de outra arte', async () => {
   vi.mocked(prisma.arteVersao.findUnique).mockResolvedValue({ id: 'v1', arteId: 'outra' } as any)
   await expect(service.restaurarVersao('art1', 'v1', 'd1')).rejects.toThrow('Versão não encontrada')
   expect(prisma.arte.update).not.toHaveBeenCalled()
+})
+
+describe('feedbacks atendidos pela versão', () => {
+  it('grava só os feedbacks desta arte e descarta id alheio ou inexistente em silêncio', async () => {
+    // A consulta já filtra por arteId: 'de-outra-arte' e 'inexistente' não voltam.
+    vi.mocked(prisma.feedback.findMany).mockResolvedValue([{ id: 'f1' }, { id: 'f2' }] as any)
+    const versao: any = await subir(['f2', 'de-outra-arte', 'f1', 'inexistente', 'f2'])
+    // Ordem de quem marcou, sem repetir, sem os descartados — e sem erro.
+    expect(versao.feedbackIds).toEqual(['f2', 'f1'])
+    expect(prisma.feedback.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ['f2', 'de-outra-arte', 'f1', 'inexistente'] }, arteId: 'art1' },
+      select: { id: true },
+    })
+  })
+
+  it('sem feedbackIds, a versão sobe com lista vazia e nem consulta feedback', async () => {
+    const versao: any = await subir()
+    expect(versao.feedbackIds).toEqual([])
+    expect(prisma.feedback.findMany).not.toHaveBeenCalled()
+  })
+
+  it('falha na validação não bloqueia o upload: sobe sem carimbo', async () => {
+    vi.mocked(prisma.feedback.findMany).mockRejectedValueOnce(new Error('banco indisponível'))
+    const versao: any = await subir(['f1'])
+    expect(versao.numero).toBe(2)
+    expect(versao.feedbackIds).toEqual([])
+  })
+
+  it('listarVersoes resolve feedbackIds em feedbacksAtendidos, mantendo os ids', async () => {
+    vi.mocked(prisma.arteVersao.findMany).mockResolvedValue([
+      { id: 'v2', arteId: 'art1', numero: 2, feedbackIds: ['f2', 'apagado', 'f1'] },
+      { id: 'v1', arteId: 'art1', numero: 1, feedbackIds: [] },
+    ] as any)
+    vi.mocked(prisma.feedback.findMany).mockResolvedValue([
+      { id: 'f1', conteudo: 'trocar a fonte', versaoNumero: 1, autor: { nome: 'Cliente Um' } },
+      { id: 'f2', conteudo: 'logo maior', versaoNumero: 1, autor: { nome: 'Cliente Um' } },
+    ] as any)
+
+    const versoes: any[] = await service.listarVersoes('art1')
+
+    expect(versoes[0].feedbackIds).toEqual(['f2', 'apagado', 'f1'])
+    // Na ordem marcada; o apagado some da resolução, não quebra a lista.
+    expect(versoes[0].feedbacksAtendidos).toEqual([
+      { id: 'f2', conteudo: 'logo maior', autorNome: 'Cliente Um', versaoNumero: 1 },
+      { id: 'f1', conteudo: 'trocar a fonte', autorNome: 'Cliente Um', versaoNumero: 1 },
+    ])
+    expect(versoes[1].feedbacksAtendidos).toEqual([])
+    // Uma consulta só para todas as versões, restrita a esta arte.
+    expect(prisma.feedback.findMany).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(prisma.feedback.findMany).mock.calls[0][0]).toMatchObject({
+      where: { id: { in: ['f2', 'apagado', 'f1'] }, arteId: 'art1' },
+    })
+  })
+
+  it('getVersaoById também resolve os atendidos', async () => {
+    vi.mocked(prisma.arteVersao.findUnique).mockResolvedValue(
+      { id: 'v2', arteId: 'art1', numero: 2, feedbackIds: ['f1'] } as any,
+    )
+    vi.mocked(prisma.feedback.findMany).mockResolvedValue([
+      { id: 'f1', conteudo: 'trocar a fonte', versaoNumero: null, autor: { nome: 'Cliente Um' } },
+    ] as any)
+
+    const versao: any = await service.getVersaoById('art1', 'v2')
+
+    expect(versao.feedbackIds).toEqual(['f1'])
+    expect(versao.feedbacksAtendidos).toEqual([
+      { id: 'f1', conteudo: 'trocar a fonte', autorNome: 'Cliente Um', versaoNumero: null },
+    ])
+  })
+
+  it('versão legada sem feedbackIds resolve para listas vazias, sem consultar', async () => {
+    vi.mocked(prisma.arteVersao.findMany).mockResolvedValue([
+      { id: 'v1', arteId: 'art1', numero: 1 },
+    ] as any)
+    const versoes: any[] = await service.listarVersoes('art1')
+    expect(versoes[0].feedbackIds).toEqual([])
+    expect(versoes[0].feedbacksAtendidos).toEqual([])
+    expect(prisma.feedback.findMany).not.toHaveBeenCalled()
+  })
 })

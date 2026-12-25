@@ -200,6 +200,15 @@ model ArteVersao {
   descricao String?
   criadoEm  DateTime @default(now())
 
+  /// Feedbacks que esta versão atendeu, marcados por quem subiu a entrega.
+  ///
+  /// Ids soltos, sem FK nem tabela de junção: é um carimbo de "esta entrega
+  /// responde a estes comentários", não uma relação que precise de
+  /// integridade — feedback apagado simplesmente some da resolução na
+  /// leitura. A validação de que cada id é desta arte acontece na escrita
+  /// (`ArteVersaoService.criarVersao`), descartando id alheio em silêncio.
+  feedbackIds String[] @default([])
+
   arteId      String
   arte        Arte    @relation("ArteVersoes", fields: [arteId], references: [id], onDelete: Cascade)
   criadoPorId String
