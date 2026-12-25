@@ -294,6 +294,14 @@ export async function updateArte(request: FastifyRequest, reply: FastifyReply): 
     for (const field of ['nome', 'descricao'] as const) {
       if (body[field] !== undefined) allowedUpdates[field] = body[field]
     }
+    /*
+     * `status` vai junto só para ser recusado pelo service quando difere do
+     * atual (400, via RecusaDeRegra/erroInterno). Filtrar aqui em silêncio
+     * devolvia 200 "Arte atualizada" para quem tentou aprovar a própria arte
+     * por esta rota — sucesso mentiroso, e a pessoa saía achando que decidiu.
+     * Igual ao atual, o service descarta e a edição de nome/descrição segue.
+     */
+    if (body.status !== undefined) allowedUpdates.status = body.status
     const arte = await arteService.updateArte(
       id,
       allowedUpdates,
