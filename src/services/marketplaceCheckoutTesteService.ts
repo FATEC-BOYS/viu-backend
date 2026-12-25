@@ -3,6 +3,7 @@ import prisma from '../database/client.js'
 import { env } from '../config/env.js'
 import { decifrarCredencial, renovarMarketplaceSeNecessario } from './mercadoPagoMarketplaceService.js'
 import { RecusaDeRegra } from '../utils/recusaDeRegra.js'
+import { ehVendedorFicticio } from '../utils/mercadoPagoContaFicticia.js'
 
 const API = 'https://api.mercadopago.com'
 const prefixo = 'viu-staging:'
@@ -41,10 +42,14 @@ async function acessoVendedor(designerId: string) {
   const v = await prisma.mercadoPagoVinculo.findUnique({ where: { usuarioId: designerId } })
   if (!v || !v.modoTeste || v.mpUserId !== env.MP_MARKETPLACE_TEST_SELLER_ID || v.expiraEm <= new Date()) throw indisponivel()
   const access = decifrarCredencial(v.accessTokenCifrado, `access:${designerId}:${v.mpUserId}`)
+  // Vínculo antigo, feito com test_token: não combina com o init_point e o
+  // pagamento falharia lá na frente, sem explicação. Melhor dizer o que fazer.
+  if (access.startsWith('TEST-')) {
+    throw new RecusaDeRegra('Reconecte a conta Mercado Pago de teste no perfil da designer antes de gerar o checkout.')
+  }
   // Confirma a identidade fictícia diretamente com o provedor antes de qualquer preferência.
   const conta = await mp('/users/me', access)
-  if (String(conta?.id) !== v.mpUserId || !Array.isArray(conta?.tags) ||
-      !conta.tags.includes('test_user') || conta.site_id !== 'MLB') throw indisponivel()
+  if (!ehVendedorFicticio(conta)) throw indisponivel()
   return access
 }
 
@@ -139,8 +144,13 @@ export function assinaturaCheckoutTeste(sig: string, requestId: string, paymentI
   return timingSafeEqual(calculada, Buffer.from(v1, 'hex'))
 }
 
+/**
+ * `live_mode` não entra na conta: pagamento entre contas de teste pode chegar
+ * marcado como real. O que garante o piloto são o vendedor e o comprador
+ * autorizados — e o vendedor já foi confirmado como `test_user`.
+ */
 export function pagamentoTesteConfere(payment: any, c: { projetoId: string; vendedorMpId: string; compradorMpId: string; valor: number }, paymentId: string) {
-  return String(payment?.id) === paymentId && payment?.live_mode === false &&
+  return String(payment?.id) === paymentId &&
     String(payment?.collector_id) === c.vendedorMpId && String(payment?.payer?.id) === c.compradorMpId &&
     payment?.currency_id === 'BRL' && typeof payment?.transaction_amount === 'number' &&
     Math.round(payment.transaction_amount * 100) === c.valor &&
@@ -160,7 +170,12 @@ export async function reconciliarCheckoutTeste(paymentId: string) {
   if (!projetoValido.test(projetoId)) return 'ignorado'
   const c = await prisma.marketplaceCheckoutTeste.findUnique({ where: { projetoId } })
   if (!c || !c.preferenceId || c.designerId !== vinculo.usuarioId || !pagamentoTesteConfere(payment, c, paymentId)) return 'ignorado'
-  if (payment.status !== 'approved') return 'ignorado'
+  if (payment.status !== 'approved') {
+    // Vai para o log do webhook: sem o motivo, "ignorado" não diz se o cartão
+    // foi recusado ou se o pagamento ainda está em análise.
+    const seguro = (v: unknown) => (typeof v === 'string' && /^[a-z_]{1,60}$/.test(v) ? v : 'desconhecido')
+    return `nao_aprovado:${seguro(payment.status)}:${seguro(payment.status_detail)}`
+  }
   // CAS impede que dois pagamentos/notificações alterem o resultado do mesmo projeto.
   const { count } = await prisma.marketplaceCheckoutTeste.updateMany({
     where: { projetoId, status: 'ABERTO', pagamentoMpId: null },

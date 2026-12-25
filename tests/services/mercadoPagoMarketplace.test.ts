@@ -52,6 +52,7 @@ beforeEach(() => {
 afterEach(() => {
   Object.assign(env, original)
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 async function preparar() {
@@ -369,5 +370,45 @@ describe('ciclo de vida do vínculo piloto', () => {
     await expect(concluirMarketplace(ID, state, 'codigo')).rejects.toThrow('inválida')
     expect(db.mercadoPagoVinculo.create).not.toHaveBeenCalled()
     expect(fakeFetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('staging com vendedor fictício: credencial de produção da conta de teste', () => {
+  const conta = { id: 12345, tags: ['test_user'], site_id: 'MLB' }
+  const responder = (dadosConta: unknown, live_mode: unknown = true) =>
+    fakeFetch.mockImplementation(async (url: string) => new Response(JSON.stringify(
+      String(url).endsWith('/users/me') ? dadosConta : { ...token, live_mode })))
+
+  beforeEach(() => {
+    vi.stubEnv('RAILWAY_ENVIRONMENT_NAME', 'staging')
+    env.MP_MARKETPLACE_TEST_SELLER_ID = '12345'
+  })
+
+  it('pede o token sem test_token e aceita live_mode=true após confirmar a conta', async () => {
+    const { state } = await preparar()
+    responder(conta)
+    await expect(concluirMarketplace(ID, state, 'codigo')).resolves.toBe('conectado')
+    expect(JSON.parse(fakeFetch.mock.calls[0][1].body)).not.toHaveProperty('test_token')
+    expect(db.mercadoPagoVinculo.create.mock.calls[0][0].data.modoTeste).toBe(true)
+  })
+
+  it.each([
+    ['sem a tag de teste', { ...conta, tags: [] }],
+    ['com outro ID', { ...conta, id: 999 }],
+    ['de outro país', { ...conta, site_id: 'MLA' }],
+  ])('recusa conta %s', async (_nome, dadosConta) => {
+    const { state } = await preparar()
+    responder(dadosConta)
+    await expect(concluirMarketplace(ID, state, 'codigo')).rejects.toThrow('vendedora de teste')
+    expect(db.mercadoPagoVinculo.create).not.toHaveBeenCalled()
+  })
+
+  it('fora de staging nada muda: segue pedindo test_token e recusando credencial real', async () => {
+    vi.stubEnv('RAILWAY_ENVIRONMENT_NAME', 'preview')
+    const { state } = await preparar()
+    responder(conta)
+    await expect(concluirMarketplace(ID, state, 'codigo')).rejects.toThrow('ambiente compatível')
+    expect(JSON.parse(fakeFetch.mock.calls[0][1].body).test_token).toBe('true')
+    expect(db.mercadoPagoVinculo.create).not.toHaveBeenCalled()
   })
 })

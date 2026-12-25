@@ -10,6 +10,7 @@ vi.mock('../../src/services/mercadoPagoMarketplaceService.js', () => ({
 }))
 import prisma from '../../src/database/client.js'
 import { env } from '../../src/config/env.js'
+import { decifrarCredencial } from '../../src/services/mercadoPagoMarketplaceService.js'
 import { assinaturaCheckoutTeste, checkoutTesteAtivo, criarCheckoutTeste, pagamentoTesteConfere, reconciliarCheckoutTeste } from '../../src/services/marketplaceCheckoutTesteService.js'
 const db = prisma as any
 const original = { ...env }
@@ -80,8 +81,27 @@ describe('checkout fictício isolado', () => {
     expect(assinaturaCheckoutTeste(`ts=${ts},v1=${h}`,'req','790',now)).toBe(false)
     expect(assinaturaCheckoutTeste(`ts=${ts},v1=${h}`,'req','789',now+700000)).toBe(false)
   })
-  it.each([{live_mode:true},{collector_id:999},{payer:{id:999}},{transaction_amount:11},{currency_id:'USD'},{external_reference:'outra'}])('não confirma pagamento incompatível %j', alteracao => {
+  it.each([{collector_id:999},{payer:{id:999}},{transaction_amount:11},{currency_id:'USD'},{external_reference:'outra'}])('não confirma pagamento incompatível %j', alteracao => {
     expect(pagamentoTesteConfere({...payment,...alteracao},c,'789')).toBe(false)
+  })
+  it('aceita pagamento entre contas fictícias marcado como real pelo provedor', () => {
+    expect(pagamentoTesteConfere({...payment,live_mode:true},c,'789')).toBe(true)
+  })
+  it('pede reconexão se o vínculo ainda usa credencial de test_token', async () => {
+    vi.mocked(decifrarCredencial).mockReturnValueOnce('TEST-antigo')
+    await expect(criarCheckoutTeste(p.id,p.clienteId,'CLIENTE')).rejects.toThrow('Reconecte')
+    expect(fake).not.toHaveBeenCalled()
+    expect(db.marketplaceCheckoutTeste.create).not.toHaveBeenCalled()
+  })
+  it('recusado pelo provedor: não aprova e devolve o motivo sem texto livre', async () => {
+    db.marketplaceCheckoutTeste.findUnique.mockResolvedValue(c)
+    const recusado = (detalhe: string) => fake.mockImplementation(async (url: string) =>
+      resposta(url.endsWith('/users/me') ? conta : {...payment,status:'rejected',status_detail:detalhe}))
+    recusado('cc_rejected_other_reason')
+    expect(await reconciliarCheckoutTeste('789')).toBe('nao_aprovado:rejected:cc_rejected_other_reason')
+    recusado('Texto livre 123')
+    expect(await reconciliarCheckoutTeste('789')).toBe('nao_aprovado:rejected:desconhecido')
+    expect(db.marketplaceCheckoutTeste.updateMany).not.toHaveBeenCalled()
   })
   it('aprovação e reentrega do webhook não mexem no financeiro real', async () => {
     fake.mockImplementation(async (url: string) => resposta(url.endsWith('/users/me') ? conta : payment))

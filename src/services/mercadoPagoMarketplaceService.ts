@@ -6,9 +6,11 @@ import { env } from '../config/env.js'
 import { RecusaDeRegra } from '../utils/recusaDeRegra.js'
 import { OAuthMarketplaceErro, codigoOAuthSeguro } from '../utils/oauthLog.js'
 import { modoMarketplace, type ModoMarketplace } from '../utils/mercadoPagoModo.js'
+import { ehVendedorFicticio, usaVendedorFicticio } from '../utils/mercadoPagoContaFicticia.js'
 
 const OAUTH_URL = 'https://auth.mercadopago.com.br/authorization'
 const TOKEN_URL = 'https://api.mercadopago.com/oauth/token'
+const CONTA_URL = 'https://api.mercadopago.com/users/me'
 const ESTADO_TTL_MS = 10 * 60 * 1000
 const RENOVAR_ANTES_MS = 7 * 24 * 60 * 60 * 1000
 const TRANSACAO_OAUTH = { maxWait: 5000, timeout: 20000 }
@@ -86,12 +88,27 @@ async function trocarCodigo(code: string, verifier: string, modo: ModoMarketplac
     redirect_uri: env.MP_MARKETPLACE_REDIRECT_URI }, modo)
 }
 
+/** Pergunta ao provedor se a conta é fictícia. Na dúvida, a resposta é não. */
+async function confirmarVendedorFicticio(accessToken: string): Promise<boolean> {
+  try {
+    const resposta = await fetch(CONTA_URL, {
+      headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(8000),
+    })
+    return resposta.ok && ehVendedorFicticio(await resposta.json())
+  } catch {
+    return false
+  }
+}
+
 async function solicitarToken(grant: Record<string, string>, ambiente: ModoMarketplace) {
+  const vendedorFicticio = ambiente === 'teste' && usaVendedorFicticio()
   const parametros = {
     ...grant,
     client_id: env.MP_MARKETPLACE_CLIENT_ID,
     client_secret: env.MP_MARKETPLACE_CLIENT_SECRET,
-    test_token: ambiente === 'teste' ? 'true' : 'false',
+    ...(vendedorFicticio ? {} : { test_token: ambiente === 'teste' ? 'true' : 'false' }),
   }
   let response: Response
   try {
@@ -125,11 +142,16 @@ async function solicitarToken(grant: Record<string, string>, ambiente: ModoMarke
     throw new OAuthMarketplaceErro('resposta_campos_invalidos', 'Resposta OAuth Mercado Pago inválida', { camposInvalidos })
   }
   const token = resultado.data
-  const escopos = new Set(token.scope.split(/[\s,]+/))
   const modo = token.live_mode
   if (ambiente === 'producao') {
     // O provedor precisa confirmar explicitamente o ambiente real.
     if (modo !== true) throw new OAuthMarketplaceErro('modo_producao_invalido', 'OAuth Mercado Pago sem confirmação de produção.')
+  } else if (vendedorFicticio) {
+    // Credencial de produção de conta de TESTE: quem prova que não há dinheiro
+    // real é a identidade da conta, não o live_mode.
+    if (token.user_id !== env.MP_MARKETPLACE_TEST_SELLER_ID || !(await confirmarVendedorFicticio(token.access_token))) {
+      throw new OAuthMarketplaceErro('vendedor_teste_nao_autorizado', 'A conta Mercado Pago não é a vendedora de teste autorizada.')
+    }
   } else {
     // Nunca aceite indicação explícita de ambiente real no piloto.
     if (modo === true || modo === 'true' || modo === 1 || modo === '1') {
@@ -148,6 +170,11 @@ async function solicitarToken(grant: Record<string, string>, ambiente: ModoMarke
       throw new OAuthMarketplaceErro('modo_teste_indeterminado', 'OAuth Mercado Pago sem escopo ou ambiente compatível', { tipoModo })
     }
   }
+  return exigirPermissoes(token)
+}
+
+function exigirPermissoes(token: z.infer<typeof tokenSchema>) {
+  const escopos = new Set(token.scope.split(/[\s,]+/))
   if (token.token_type.toLowerCase() !== 'bearer') {
     throw new OAuthMarketplaceErro('token_tipo_invalido', 'OAuth Mercado Pago sem escopo ou ambiente compatível')
   }
