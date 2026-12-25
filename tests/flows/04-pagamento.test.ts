@@ -1,4 +1,5 @@
 import { vi, describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
+import { env } from '../../src/config/env.js'
 import type { FastifyInstance } from 'fastify'
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
@@ -121,13 +122,16 @@ describe('POST /projetos/:id/fatura — criar fatura', () => {
 
 describe('POST /faturas/:id/pagar/pix — gerar PIX', () => {
   let app: FastifyInstance
+  const cobrancaOriginal = env.COBRANCA_ATIVA
 
   beforeAll(async () => {
+    env.COBRANCA_ATIVA = true
     app = await buildServer()
     await app.ready()
   })
 
   afterAll(async () => {
+    env.COBRANCA_ATIVA = cobrancaOriginal
     await app.close()
   })
 

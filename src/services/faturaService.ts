@@ -6,6 +6,8 @@ import { notificacaoService } from './notificacaoService.js'
 import { pendenciaDeContrato, ContratoPendenteError } from './contratoProjetoService.js'
 import { planoVigente } from './assinaturaVigente.js'
 import { env } from '../config/env.js'
+import { criarPixMarketplace, pixMarketplaceAtivo } from './marketplacePixService.js'
+import { RecusaDeRegra } from '../utils/recusaDeRegra.js'
 
 /**
  * Último recurso, quando não há NENHUM plano gratuito de designer cadastrado.
@@ -194,6 +196,13 @@ export class FaturaService {
     const taxaPercentual = await taxaDoDesigner(projeto.designerId)
     const taxaValor = Math.round(projeto.orcamento * taxaPercentual)
     const valorLiquido = projeto.orcamento - taxaValor
+    const recebimentoDireto = pixMarketplaceAtivo()
+    if (recebimentoDireto) {
+      const vinculo = await prisma.mercadoPagoVinculo.findUnique({ where: { usuarioId: projeto.designerId } })
+      if (!vinculo || vinculo.modoTeste || vinculo.expiraEm <= new Date() || taxaValor >= projeto.orcamento) {
+        throw new RecusaDeRegra('O designer precisa conectar uma conta Mercado Pago válida antes de gerar esta fatura.')
+      }
+    }
 
     const fatura = await criarOuRecusarDuplicata({
       data: {
@@ -203,6 +212,7 @@ export class FaturaService {
         valor: projeto.orcamento,
         taxaPlataforma: taxaValor,
         valorLiquidoDesigner: valorLiquido,
+        ...(recebimentoDireto ? { recebimentoDireto: true } : {}),
         /*
          * Sem descrição inventada.
          *
@@ -266,6 +276,8 @@ export class FaturaService {
     if (!fatura) throw new Error('Fatura não encontrada')
     if (fatura.clienteId !== usuarioId) throw new Error('Acesso negado')
     if (fatura.status !== 'PENDENTE') throw new Error('Esta fatura não está mais aguardando pagamento.')
+    if (!env.COBRANCA_ATIVA) throw new RecusaDeRegra('A cobrança está desabilitada.')
+    if (fatura.recebimentoDireto) return criarPixMarketplace(faturaId, usuarioId, cpf)
 
     const aprovado = fatura.pagamentos.find((p) => p.status === 'APROVADO')
     if (aprovado) {
@@ -434,6 +446,17 @@ export class FaturaService {
     }
 
     assertValidTransition('Fatura', FATURA_TRANSITIONS, fatura.status, 'CANCELADA')
+
+    if (fatura.recebimentoDireto) {
+      return prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT "id" FROM "faturas" WHERE "id" = ${id} FOR UPDATE`
+        const tentativa = await tx.marketplacePix.findUnique({ where: { faturaId: id } })
+        if (tentativa) throw new RecusaDeRegra('Não é possível cancelar uma fatura com Pix emitido. Solicite a conciliação.')
+        const alterada = await tx.fatura.updateMany({ where: { id, status: 'PENDENTE' }, data: { status: 'CANCELADA' } })
+        if (!alterada.count) throw new RecusaDeRegra('A fatura foi alterada. Recarregue a página.')
+        return tx.fatura.findUnique({ where: { id } })
+      })
+    }
 
     return prisma.fatura.update({
       where: { id },

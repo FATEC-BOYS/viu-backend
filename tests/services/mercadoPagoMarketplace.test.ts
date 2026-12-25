@@ -254,7 +254,7 @@ describe('OAuth Mercado Pago em ambiente de teste', () => {
     const res = await statusMarketplace(ID)
     expect(res).toEqual({ disponivel: true, conectado: true, expiraEm, modoTeste: true })
     expect(db.mercadoPagoVinculo.findUnique).toHaveBeenCalledWith({
-      where: { usuarioId: ID }, select: { expiraEm: true, modoTeste: true },
+      where: { usuarioId: ID }, select: { expiraEm: true, modoTeste: true, requerReconexao: true },
     })
   })
 })
@@ -361,6 +361,53 @@ describe('ciclo de vida do vínculo piloto', () => {
     expect(db.mercadoPagoOAuthEstado.deleteMany).toHaveBeenCalledWith({ where: { usuarioId: ID } })
     expect(db.mercadoPagoVinculo.deleteMany).toHaveBeenCalledWith({ where: { usuarioId: ID, modoTeste: true } })
     expect(fakeFetch).not.toHaveBeenCalled()
+  })
+
+  it('preserva o vínculo de produção enquanto houver Pix por conciliar', async () => {
+    vi.stubEnv('RAILWAY_ENVIRONMENT_NAME', 'production')
+    Object.assign(env, { NODE_ENV: 'production', MP_MARKETPLACE_OAUTH_PRODUCAO_ATIVO: true,
+      MP_MARKETPLACE_MODO_TESTE: false, MP_MARKETPLACE_CHECKOUT_TESTE_ATIVO: false })
+    db.mercadoPagoVinculo.deleteMany.mockClear()
+    db.marketplacePix.findFirst.mockResolvedValueOnce({ id: 'pendente' })
+    await expect(desvincularMarketplace(ID)).rejects.toThrow('Pix pendente')
+    expect(db.mercadoPagoVinculo.deleteMany).not.toHaveBeenCalled()
+  })
+
+  it('preserva a identidade e limpa os tokens revogados quando há Pix pendente', async () => {
+    vi.stubEnv('RAILWAY_ENVIRONMENT_NAME', 'production')
+    Object.assign(env, { NODE_ENV: 'production', MP_MARKETPLACE_OAUTH_PRODUCAO_ATIVO: true,
+      MP_MARKETPLACE_MODO_TESTE: false, MP_MARKETPLACE_CHECKOUT_TESTE_ATIVO: false })
+    db.mercadoPagoVinculo.findUnique.mockResolvedValue({
+      usuarioId: ID, mpUserId: '12345', modoTeste: false, expiraEm: new Date(0),
+      refreshTokenCifrado: cifrarCredencial('refresh-ficticio', 'refresh:' + ID + ':12345'),
+    })
+    db.marketplacePix.findFirst.mockResolvedValueOnce({ id: 'pendente' })
+    fakeFetch.mockResolvedValue(new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 }))
+    expect(await renovarMarketplaceSeNecessario(ID)).toBe('reconectar')
+    expect(db.mercadoPagoVinculo.update).toHaveBeenCalledWith({ where: { usuarioId: ID }, data: {
+      requerReconexao: true, expiraEm: new Date(0), accessTokenCifrado: '', refreshTokenCifrado: '',
+    } })
+    expect(db.mercadoPagoVinculo.deleteMany).not.toHaveBeenCalled()
+    db.mercadoPagoVinculo.findUnique.mockResolvedValue({ modoTeste: false, requerReconexao: true, expiraEm: new Date(0) })
+    expect(await statusMarketplace(ID)).toMatchObject({ conectado: false })
+    expect(await renovarMarketplaceSeNecessario(ID)).toBe('reconectar')
+    expect(fakeFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('reconecta o mesmo vendedor e recusa trocar a conta de um Pix pendente', async () => {
+    vi.stubEnv('RAILWAY_ENVIRONMENT_NAME', 'production')
+    Object.assign(env, { NODE_ENV: 'production', MP_MARKETPLACE_OAUTH_PRODUCAO_ATIVO: true,
+      MP_MARKETPLACE_MODO_TESTE: false, MP_MARKETPLACE_CHECKOUT_TESTE_ATIVO: false })
+    const vinculo = { usuarioId: ID, mpUserId: '12345', modoTeste: false, requerReconexao: true, expiraEm: new Date(0) }
+    db.mercadoPagoVinculo.findUnique.mockResolvedValue(vinculo)
+    const { state } = await preparar()
+    fakeFetch.mockResolvedValue(new Response(JSON.stringify({ ...token, live_mode: true, user_id: 99999 })))
+    await expect(concluirMarketplace(ID, state, 'codigo')).rejects.toThrow('outro vendedor')
+    expect(db.mercadoPagoVinculo.update).not.toHaveBeenCalled()
+    fakeFetch.mockResolvedValue(new Response(JSON.stringify({ ...token, live_mode: true })))
+    await expect(concluirMarketplace(ID, state, 'outro-codigo')).resolves.toBe('conectado')
+    expect(db.mercadoPagoVinculo.update).toHaveBeenCalledWith({ where: { usuarioId: ID },
+      data: expect.objectContaining({ mpUserId: '12345', requerReconexao: false }) })
   })
 
   it('callback atrasado após desvinculação não recria o vínculo', async () => {

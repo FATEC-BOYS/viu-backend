@@ -189,7 +189,7 @@ describe('disputa aberta trava o saldo', () => {
     })
 
     for (const call of db.disputa.aggregate.mock.calls) {
-      expect(call[0].where.fatura).toEqual({ designerId: DESIGNER.id })
+      expect(call[0].where.fatura).toEqual({ designerId: DESIGNER.id, recebimentoDireto: false })
     }
   })
 })

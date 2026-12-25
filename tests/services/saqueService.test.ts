@@ -112,7 +112,7 @@ describe('SaqueService.getSaldoDisponivel — disputas', () => {
     expect(where.status.in).not.toContain('RESOLVIDA_DESIGNER')
     expect(where.status.in).not.toContain('RESOLVIDA_CLIENTE')
     // Disputa não tem designerId; o vínculo é pela fatura de onde veio o valor.
-    expect(where.fatura).toEqual({ designerId: 'd1' })
+    expect(where.fatura).toEqual({ designerId: 'd1', recebimentoDireto: false })
   })
 
   it('sem disputa bloqueante o saldo é o de antes', async () => {
