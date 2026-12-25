@@ -12,6 +12,7 @@ import { uploadFile } from '../utils/storage.js'
 import { auditLogService } from '../services/auditLogService.js'
 import { definirCookiesDeSessao } from '../utils/authCookies.js'
 import { erroInterno } from '../utils/erroInterno.js'
+import { comFlagFinanceiro } from '../middleware/financeiroMiddleware.js'
 
 const usuarioService = new UsuarioService()
 
@@ -251,7 +252,7 @@ export async function loginUsuario(request: FastifyRequest, reply: FastifyReply)
     // O token não volta no corpo: se voltasse, qualquer XSS poderia lê-lo da
     // resposta e guardar um bearer que sobrevive à sessão do navegador — que é
     // exatamente o que sair do localStorage veio resolver.
-    reply.send({ message: 'Login realizado com sucesso', data: { usuario }, success: true })
+    reply.send({ message: 'Login realizado com sucesso', data: { usuario: comFlagFinanceiro(usuario) }, success: true })
   } catch (error: any) {
     if (error?.codigo === 'CREDENCIAIS_INVALIDAS' || error?.codigo === 'CONTA_SEM_SENHA') {
       reply.status(401).send({ message: error.message, codigo: error.codigo, success: false })
@@ -296,7 +297,7 @@ export async function getCurrentUser(request: FastifyRequest, reply: FastifyRepl
         )
       : null
 
-    reply.send({ data: { ...usuario, impersonacao }, success: true })
+    reply.send({ data: { ...comFlagFinanceiro(usuario), impersonacao }, success: true })
   } catch (erro) {
     request.log.error({ err: erro }, 'Erro ao obter dados do usuário')
     reply.status(500).send({ message: 'Erro ao obter dados do usuário', success: false })

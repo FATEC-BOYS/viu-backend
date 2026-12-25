@@ -3,6 +3,7 @@ import { entrarComo, sairDaImpersonacao } from '../services/impersonacaoService.
 import { definirCookiesDeSessao, lerTokenDaRequisicao } from '../utils/authCookies.js'
 import { auditLogService } from '../services/auditLogService.js'
 import { erroInterno } from '../utils/erroInterno.js'
+import { comFlagFinanceiro } from '../middleware/financeiroMiddleware.js'
 
 function origem(request: FastifyRequest) {
   return {
@@ -55,7 +56,7 @@ export async function entrarComoUsuario(request: FastifyRequest, reply: FastifyR
       { token: sessao.token, refreshToken: sessao.refreshToken },
       { expiresAt: sessao.expiresAt, refreshExpiresAt: sessao.refreshExpiresAt },
     )
-    reply.send({ data: { usuario: sessao.usuario, expiraEm: sessao.expiresAt }, success: true })
+    reply.send({ data: { usuario: comFlagFinanceiro(sessao.usuario), expiraEm: sessao.expiresAt }, success: true })
   } catch (error: any) {
     const { ip, userAgent } = origem(request)
     await auditLogService.log({
@@ -110,7 +111,7 @@ export async function sairDaConta(request: FastifyRequest, reply: FastifyReply):
       { token: sessao.token, refreshToken: sessao.refreshToken },
       { expiresAt: sessao.expiresAt, refreshExpiresAt: sessao.refreshExpiresAt },
     )
-    reply.send({ data: { usuario: sessao.usuario }, success: true })
+    reply.send({ data: { usuario: comFlagFinanceiro(sessao.usuario) }, success: true })
   } catch (error: any) {
     if (error.message.includes('não é uma impersonação')) {
       reply.status(409).send({ message: error.message, success: false })
