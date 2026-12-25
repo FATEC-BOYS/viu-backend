@@ -10,7 +10,7 @@ vi.mock('../../src/services/mercadoPagoMarketplaceService.js', () => ({
 }))
 import prisma from '../../src/database/client.js'
 import { env } from '../../src/config/env.js'
-import { assinaturaCheckoutTeste, checkoutTesteAtivo, criarCheckoutTeste, pagamentoTesteConfere, reconciliarCheckoutTeste } from '../../src/services/marketplaceCheckoutTesteService.js'
+import { assinaturaCheckoutTeste, checkoutTesteAtivo, conferirCheckoutTeste, criarCheckoutTeste, pagamentoTesteConfere, reconciliarCheckoutTeste } from '../../src/services/marketplaceCheckoutTesteService.js'
 const db = prisma as any
 const original = { ...env }
 const fake = vi.fn()
@@ -18,7 +18,8 @@ const p = { id: 'projeto-teste', clienteId: 'cliente', designerId: 'designer', o
 const conta = { id: 123, tags: ['test_user'], site_id: 'MLB' }
 const v = { usuarioId: 'designer', mpUserId: '123', modoTeste: true, expiraEm: new Date(Date.now()+86400000), accessTokenCifrado: 'cifrado' }
 const c = { projetoId: p.id, clienteId: p.clienteId, designerId: p.designerId, vendedorMpId: '123', compradorMpId: '456', valor: 1000, status: 'ABERTO', preferenceId: 'pref', pagamentoMpId: null }
-const payment = { id: 789, collector_id: 123, payer: { id: 456 }, live_mode: false, currency_id: 'BRL', transaction_amount: 10, external_reference: 'viu-staging:projeto-teste', status: 'approved' }
+const ordem = { id: 321, preference_id: 'pref', payments: [{id:789}] }
+const payment = { order: { id: 321 }, id: 789, collector_id: 123, payer: { id: 456 }, live_mode: false, currency_id: 'BRL', transaction_amount: 10, external_reference: 'viu-staging:projeto-teste', status: 'approved' }
 const resposta = (data: unknown) => new Response(JSON.stringify(data))
 
 beforeEach(() => {
@@ -80,18 +81,46 @@ describe('checkout fictício isolado', () => {
     expect(assinaturaCheckoutTeste(`ts=${ts},v1=${h}`,'req','790',now)).toBe(false)
     expect(assinaturaCheckoutTeste(`ts=${ts},v1=${h}`,'req','789',now+700000)).toBe(false)
   })
-  it.each([{live_mode:true},{collector_id:999},{payer:{id:999}},{transaction_amount:11},{currency_id:'USD'},{external_reference:'outra'}])('não confirma pagamento incompatível %j', alteracao => {
+  it.each([{live_mode:true},{collector_id:999},{payer:{id:999}},{transaction_amount:11},{transaction_amount:10.001},{transaction_amount_refunded:1},{currency_id:'USD'},{external_reference:'outra'}])('não confirma pagamento incompatível %j', alteracao => {
     expect(pagamentoTesteConfere({...payment,...alteracao},c,'789')).toBe(false)
   })
   it('aprovação e reentrega do webhook não mexem no financeiro real', async () => {
-    fake.mockImplementation(async (url: string) => resposta(url.endsWith('/users/me') ? conta : payment))
+    fake.mockImplementation(async (url: string) => resposta(url.endsWith('/users/me') ? conta : url.endsWith('/merchant_orders/321') ? ordem : payment))
     db.marketplaceCheckoutTeste.findUnique.mockResolvedValue(c)
     expect(await reconciliarCheckoutTeste('789')).toBe('aprovado')
     db.marketplaceCheckoutTeste.updateMany.mockResolvedValue({count:0})
     db.marketplaceCheckoutTeste.findUnique.mockResolvedValue({...c,pagamentoMpId:'789'})
     expect(await reconciliarCheckoutTeste('789')).toBe('duplicado')
-    expect(db.marketplaceCheckoutTeste.updateMany).toHaveBeenCalledWith({where:{projetoId:p.id,status:'ABERTO',pagamentoMpId:null},data:{status:'APROVADO',pagamentoMpId:'789',checkoutUrl:null}})
+    expect(db.marketplaceCheckoutTeste.updateMany).toHaveBeenCalledWith({where:{projetoId:p.id,preferenceId:'pref',status:'ABERTO',pagamentoMpId:null},data:{status:'APROVADO',pagamentoMpId:'789',checkoutUrl:null}})
     expect(db.pagamento.update).not.toHaveBeenCalled()
     expect(db.ledgerEntry.upsert).not.toHaveBeenCalled()
+  })
+})
+
+describe('conferência independente do webhook', () => {
+  const aberto = {...c, checkoutUrl:'https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=pref', expiraEm:new Date(Date.now()+1800000)}
+  it('não reutiliza orçamento antigo', async () => {
+    db.marketplaceCheckoutTeste.findUnique.mockResolvedValue({...aberto,valor:900})
+    fake.mockResolvedValueOnce(resposta(conta))
+    await expect(criarCheckoutTeste(p.id,p.clienteId,'CLIENTE')).rejects.toThrow()
+  })
+  it('não consulta pagamentos de outro cliente', async () => {
+    await expect(conferirCheckoutTeste(p.id,'outro','CLIENTE')).rejects.toThrow()
+    expect(fake).not.toHaveBeenCalled()
+  })
+  it('não aceita pedido de outra preferência', async () => {
+    db.marketplaceCheckoutTeste.findUnique.mockResolvedValue(aberto)
+    fake.mockResolvedValueOnce(resposta(conta)).mockResolvedValueOnce(resposta(payment))
+      .mockResolvedValueOnce(resposta({...ordem,preference_id:'outra'}))
+    expect(await reconciliarCheckoutTeste('789')).toBe('revisar')
+    expect(db.marketplaceCheckoutTeste.updateMany).not.toHaveBeenCalled()
+  })
+  it('confere mesmo após expiração sem novo checkout', async () => {
+    db.marketplaceCheckoutTeste.findUnique.mockResolvedValue({...aberto, expiraEm:new Date(0)})
+    fake.mockImplementation(async (url: string) => resposta(url.endsWith('/users/me') ? conta :
+      url.includes('/search?') ? {paging:{total:1},results:[payment]} : url.endsWith('/merchant_orders/321') ? ordem : payment))
+    await conferirCheckoutTeste(p.id,p.clienteId,'CLIENTE')
+    expect(db.marketplaceCheckoutTeste.updateMany).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({status:'APROVADO'})}))
+    expect(fake.mock.calls.every(([,opts]) => opts.method === 'GET')).toBe(true)
   })
 })
