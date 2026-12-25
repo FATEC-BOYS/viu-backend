@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { authenticate } from '../middleware/authMiddleware.js'
 import { env } from '../config/env.js'
-import { assinaturaCheckoutTeste, checkoutTesteAtivo, criarCheckoutTeste, reconciliarCheckoutTeste, statusCheckoutTeste } from '../services/marketplaceCheckoutTesteService.js'
+import { assinaturaCheckoutTeste, checkoutTesteAtivo, conferirCheckoutTeste, criarCheckoutTeste, reconciliarCheckoutTeste, statusCheckoutTeste } from '../services/marketplaceCheckoutTesteService.js'
 import { RecusaDeRegra } from '../utils/recusaDeRegra.js'
 
 type R = FastifyRequest & { usuario?: { id: string; tipo: string; impersonadoPor?: string | null } }
@@ -29,6 +29,20 @@ export async function marketplaceCheckoutTesteRoutes(app: FastifyInstance) {
       if (erro instanceof RecusaDeRegra) return reply.code(409).send({ success: false, message: erro.message })
       req.log.warn('Checkout marketplace de teste não concluído')
       return reply.code(503).send({ success: false, message: 'Checkout de teste indisponível.' })
+    }
+  })
+  app.post(base + '/:projetoId/conferir', { preHandler: authenticate, config: { rateLimit: { max: 4, timeWindow: '1 minute' } } }, async (req, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    const u = (req as R).usuario
+    if (!u || u.impersonadoPor || !checkoutTesteAtivo()) return reply.code(403).send({ success: false })
+    try {
+      const data = await conferirCheckoutTeste((req.params as { projetoId: string }).projetoId, u.id, u.tipo)
+      req.log.info({ status: data.status }, 'Conferência do checkout de teste')
+      return { success: true, data }
+    } catch (erro) {
+      if (erro instanceof RecusaDeRegra) return reply.code(409).send({ success: false })
+      req.log.warn('Consulta ao Mercado Pago de teste indisponível')
+      return reply.code(503).send({ success: false })
     }
   })
   app.post(base + '/webhook', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, reply) => {
