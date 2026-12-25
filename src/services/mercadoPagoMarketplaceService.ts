@@ -5,6 +5,7 @@ import prisma from '../database/client.js'
 import { env } from '../config/env.js'
 import { RecusaDeRegra } from '../utils/recusaDeRegra.js'
 import { OAuthMarketplaceErro, codigoOAuthSeguro } from '../utils/oauthLog.js'
+import { modoMarketplace, type ModoMarketplace } from '../utils/mercadoPagoModo.js'
 
 const OAUTH_URL = 'https://auth.mercadopago.com.br/authorization'
 const TOKEN_URL = 'https://api.mercadopago.com/oauth/token'
@@ -44,10 +45,18 @@ function resumo(valor: string) {
   return createHash('sha256').update(valor).digest('base64url')
 }
 
-function exigirConfiguracao() {
-  if (!env.MP_MARKETPLACE_OAUTH_ATIVO || !env.MP_MARKETPLACE_MODO_TESTE) {
-    throw new RecusaDeRegra('A conexão com Mercado Pago ainda não está disponível.')
-  }
+function modoAtual() {
+  return modoMarketplace(env, process.env.RAILWAY_ENVIRONMENT_NAME)
+}
+
+function exigirConfiguracao(): ModoMarketplace {
+  const modo = modoAtual()
+  if (!modo) throw new RecusaDeRegra('A conexão com Mercado Pago ainda não está disponível.')
+  return modo
+}
+
+function contextoEstado(modo: ModoMarketplace, usuarioId: string, stateHash: string) {
+  return modo === 'teste' ? 'oauth:' + usuarioId + ':' + stateHash : 'oauth:producao:' + usuarioId + ':' + stateHash
 }
 
 async function bloquearDesignerAtivo(tx: Prisma.TransactionClient, usuarioId: string) {
@@ -72,17 +81,17 @@ const tokenSchema = z.object({
   live_mode: z.unknown().optional(),
 })
 
-async function trocarCodigo(code: string, verifier: string) {
+async function trocarCodigo(code: string, verifier: string, modo: ModoMarketplace) {
   return solicitarToken({ grant_type: 'authorization_code', code, code_verifier: verifier,
-    redirect_uri: env.MP_MARKETPLACE_REDIRECT_URI })
+    redirect_uri: env.MP_MARKETPLACE_REDIRECT_URI }, modo)
 }
 
-async function solicitarToken(grant: Record<string, string>) {
+async function solicitarToken(grant: Record<string, string>, ambiente: ModoMarketplace) {
   const parametros = {
     ...grant,
     client_id: env.MP_MARKETPLACE_CLIENT_ID,
     client_secret: env.MP_MARKETPLACE_CLIENT_SECRET,
-    test_token: 'true',
+    test_token: ambiente === 'teste' ? 'true' : 'false',
   }
   let response: Response
   try {
@@ -118,22 +127,26 @@ async function solicitarToken(grant: Record<string, string>) {
   const token = resultado.data
   const escopos = new Set(token.scope.split(/[\s,]+/))
   const modo = token.live_mode
-  // Nunca aceite indicação explícita de ambiente real.
-  if (modo === true || modo === 'true' || modo === 1 || modo === '1') {
-    throw new OAuthMarketplaceErro('token_real_recusado', 'OAuth Mercado Pago sem escopo ou ambiente compatível')
-  }
-  // Quando configurado, o ID é uma allowlist estrita inclusive com live_mode=false.
-  const vendedorTeste = env.MP_MARKETPLACE_TEST_SELLER_ID
-  if (vendedorTeste && token.user_id !== vendedorTeste) {
-    throw new OAuthMarketplaceErro('vendedor_teste_nao_autorizado', 'A conta Mercado Pago não é a vendedora de teste autorizada.')
-  }
-  const vendedorTesteConfirmado = !!vendedorTeste && token.user_id === vendedorTeste
-  const modoCompat = modo === undefined || modo === null || modo === 'false' || modo === 0 || modo === '0'
-  if (modo !== false && !(vendedorTesteConfirmado && modoCompat)) {
-    const tipoModo = modo === undefined ? 'ausente' : modo === null ? 'nulo'
-      : typeof modo === 'boolean' ? 'booleano' : typeof modo === 'string' ? 'texto'
-        : typeof modo === 'number' ? 'numero' : 'outro'
-    throw new OAuthMarketplaceErro('modo_teste_indeterminado', 'OAuth Mercado Pago sem escopo ou ambiente compatível', { tipoModo })
+  if (ambiente === 'producao') {
+    // O provedor precisa confirmar explicitamente o ambiente real.
+    if (modo !== true) throw new OAuthMarketplaceErro('modo_producao_invalido', 'OAuth Mercado Pago sem confirmação de produção.')
+  } else {
+    // Nunca aceite indicação explícita de ambiente real no piloto.
+    if (modo === true || modo === 'true' || modo === 1 || modo === '1') {
+      throw new OAuthMarketplaceErro('token_real_recusado', 'OAuth Mercado Pago sem escopo ou ambiente compatível')
+    }
+    const vendedorTeste = env.MP_MARKETPLACE_TEST_SELLER_ID
+    if (vendedorTeste && token.user_id !== vendedorTeste) {
+      throw new OAuthMarketplaceErro('vendedor_teste_nao_autorizado', 'A conta Mercado Pago não é a vendedora de teste autorizada.')
+    }
+    const vendedorTesteConfirmado = !!vendedorTeste && token.user_id === vendedorTeste
+    const modoCompat = modo === undefined || modo === null || modo === 'false' || modo === 0 || modo === '0'
+    if (modo !== false && !(vendedorTesteConfirmado && modoCompat)) {
+      const tipoModo = modo === undefined ? 'ausente' : modo === null ? 'nulo'
+        : typeof modo === 'boolean' ? 'booleano' : typeof modo === 'string' ? 'texto'
+          : typeof modo === 'number' ? 'numero' : 'outro'
+      throw new OAuthMarketplaceErro('modo_teste_indeterminado', 'OAuth Mercado Pago sem escopo ou ambiente compatível', { tipoModo })
+    }
   }
   if (token.token_type.toLowerCase() !== 'bearer') {
     throw new OAuthMarketplaceErro('token_tipo_invalido', 'OAuth Mercado Pago sem escopo ou ambiente compatível')
@@ -150,26 +163,27 @@ async function solicitarToken(grant: Record<string, string>) {
 }
 
 export async function statusMarketplace(usuarioId: string) {
-  if (!env.MP_MARKETPLACE_OAUTH_ATIVO || !env.MP_MARKETPLACE_MODO_TESTE) return { disponivel: false, conectado: false }
+  const modo = modoAtual()
+  if (!modo) return { disponivel: false, conectado: false }
   const vinculo = await prisma.mercadoPagoVinculo.findUnique({
     where: { usuarioId },
     select: { expiraEm: true, modoTeste: true },
   })
   return {
     disponivel: true,
-    conectado: !!vinculo && vinculo.modoTeste === env.MP_MARKETPLACE_MODO_TESTE && vinculo.expiraEm > new Date(),
-    expiraEm: vinculo?.expiraEm ?? null,
-    modoTeste: env.MP_MARKETPLACE_MODO_TESTE,
+    conectado: !!vinculo && vinculo.modoTeste === (modo === 'teste') && vinculo.expiraEm > new Date(),
+    expiraEm: vinculo && vinculo.modoTeste === (modo === 'teste') ? vinculo.expiraEm : null,
+    modoTeste: modo === 'teste',
   }
 }
 
 export async function iniciarMarketplace(usuarioId: string) {
-  exigirConfiguracao()
+  const modo = exigirConfiguracao()
   const state = randomBytes(32).toString('base64url')
   const verifier = randomBytes(32).toString('base64url')
   const dados = {
     stateHash: resumo(state),
-    verificadorCifrado: cifrarCredencial(verifier, `oauth:${usuarioId}:${resumo(state)}`),
+    verificadorCifrado: cifrarCredencial(verifier, contextoEstado(modo, usuarioId, resumo(state))),
     expiraEm: new Date(Date.now() + ESTADO_TTL_MS),
   }
   await prisma.$transaction(async tx => {
@@ -194,7 +208,7 @@ export async function iniciarMarketplace(usuarioId: string) {
 }
 
 export async function concluirMarketplace(usuarioId: string, state: string, code: string | null) {
-  exigirConfiguracao()
+  const modo = exigirConfiguracao()
   if (!OPAQUE.test(state)) throw new OAuthMarketplaceErro('state_formato_invalido', 'Autorização expirada ou inválida.')
   const stateHash = resumo(state)
   try {
@@ -215,15 +229,15 @@ export async function concluirMarketplace(usuarioId: string, state: string, code
       try {
         if (code.length > 1024) throw new OAuthMarketplaceErro('codigo_invalido', 'Autorização inválida.')
         let verifier: string
-        try { verifier = decifrarCredencial(estado.verificadorCifrado, `oauth:${usuarioId}:${stateHash}`) } catch {
+        try { verifier = decifrarCredencial(estado.verificadorCifrado, contextoEstado(modo, usuarioId, stateHash)) } catch {
           throw new OAuthMarketplaceErro('verificador_invalido', 'Autorização inválida.')
         }
-        token = await trocarCodigo(code, verifier)
+        token = await trocarCodigo(code, verifier, modo)
       } catch (erro) {
         // Confirma o consumo do state mesmo quando o provedor rejeita o código.
         return { erro }
       }
-      const dados = dadosVinculo(usuarioId, token)
+      const dados = dadosVinculo(usuarioId, token, modo)
       const atual = await tx.mercadoPagoVinculo.findUnique({ where: { usuarioId } })
       if (atual && (atual.mpUserId !== dados.mpUserId || atual.modoTeste !== dados.modoTeste)) {
         return { erro: new OAuthMarketplaceErro('vendedor_ja_vinculado', 'Esta conta já está vinculada a outro vendedor ou ambiente.') }
@@ -243,50 +257,75 @@ export async function concluirMarketplace(usuarioId: string, state: string, code
   }
 }
 
-function dadosVinculo(usuarioId: string, token: z.infer<typeof tokenSchema>) {
+function dadosVinculo(usuarioId: string, token: z.infer<typeof tokenSchema>, modo: ModoMarketplace) {
   return {
     mpUserId: token.user_id,
     accessTokenCifrado: cifrarCredencial(token.access_token, `access:${usuarioId}:${token.user_id}`),
     refreshTokenCifrado: cifrarCredencial(token.refresh_token, `refresh:${usuarioId}:${token.user_id}`),
     escopo: token.scope,
-    modoTeste: true,
+    modoTeste: modo === 'teste',
     expiraEm: new Date(Date.now() + token.expires_in * 1000),
   }
 }
 
-// Somente a conta fictícia explicitamente permitida participa do job.
 // Consulta novamente após adquirir o lock: não reutilize um refresh_token rotativo.
 export async function renovarMarketplaceSeNecessario(usuarioId: string) {
-  exigirConfiguracao()
+  const modo = exigirConfiguracao()
   const permitido = env.MP_MARKETPLACE_TEST_SELLER_ID
-  if (!permitido) return 'ignorado' as const
+  if (modo === 'teste' && !permitido) return 'ignorado' as const
   return prisma.$transaction(async tx => {
     await bloquearDesignerAtivo(tx, usuarioId)
     const vinculo = await tx.mercadoPagoVinculo.findUnique({ where: { usuarioId } })
-    if (!vinculo || !vinculo.modoTeste || vinculo.mpUserId !== permitido ||
+    if (!vinculo || vinculo.modoTeste !== (modo === 'teste') ||
+        (modo === 'teste' && vinculo.mpUserId !== permitido) ||
         vinculo.expiraEm.getTime() > Date.now() + RENOVAR_ANTES_MS) return 'ignorado' as const
     let token: z.infer<typeof tokenSchema>
     try {
       const refresh = decifrarCredencial(vinculo.refreshTokenCifrado, `refresh:${usuarioId}:${vinculo.mpUserId}`)
-      token = await solicitarToken({ grant_type: 'refresh_token', refresh_token: refresh })
+      token = await solicitarToken({ grant_type: 'refresh_token', refresh_token: refresh }, modo)
     } catch (erro) {
       if (erro instanceof OAuthMarketplaceErro && erro.motivo === 'provedor_recusou' &&
           erro.detalhes.httpStatus === 400 && erro.detalhes.codigoProvedor === 'invalid_grant') {
         // A autorização não pode mais ser renovada: remova as credenciais e peça reconexão.
-        await tx.mercadoPagoVinculo.deleteMany({ where: { usuarioId, modoTeste: true } })
+        await tx.mercadoPagoVinculo.deleteMany({ where: { usuarioId, modoTeste: modo === 'teste' } })
         return 'reconectar' as const
       }
       // Falha transitória: preserve o vínculo para nova tentativa. Nunca logue o objeto bruto.
       throw erro
     }
     if (token.user_id !== vinculo.mpUserId) throw new OAuthMarketplaceErro('vendedor_teste_nao_autorizado', 'Vendedor incompatível.')
-    await tx.mercadoPagoVinculo.update({ where: { usuarioId }, data: dadosVinculo(usuarioId, token) })
+    await tx.mercadoPagoVinculo.update({ where: { usuarioId }, data: dadosVinculo(usuarioId, token, modo) })
     return 'renovado' as const
   }, TRANSACAO_OAUTH)
 }
 
 export async function renovarMarketplacePendente() {
-  if (!env.MP_MARKETPLACE_OAUTH_ATIVO || !env.MP_MARKETPLACE_MODO_TESTE || !env.MP_MARKETPLACE_TEST_SELLER_ID) return 'ignorado' as const
+  const modo = modoAtual()
+  if (!modo) return 'ignorado' as const
+  if (modo === 'producao') {
+    // Paginação por ID evita pular registros após renovar ou remover um vínculo.
+    let ultimoId: string | undefined
+    let renovados = 0, reconectar = 0, falhas = 0
+    while (true) {
+      const lote = await prisma.mercadoPagoVinculo.findMany({
+        where: { modoTeste: false, expiraEm: { lte: new Date(Date.now() + RENOVAR_ANTES_MS) },
+          ...(ultimoId ? { usuarioId: { gt: ultimoId } } : {}) },
+        orderBy: { usuarioId: 'asc' }, take: 50, select: { usuarioId: true },
+      })
+      if (!lote.length) break
+      for (const item of lote) {
+        try {
+          const resultado = await renovarMarketplaceSeNecessario(item.usuarioId)
+          if (resultado === 'renovado') renovados++
+          if (resultado === 'reconectar') reconectar++
+        } catch { falhas++ }
+      }
+      ultimoId = lote[lote.length - 1]!.usuarioId
+      if (lote.length < 50) break
+    }
+    return renovados || reconectar || falhas ? { modo: 'producao', renovados, reconectar, falhas } : 'ignorado' as const
+  }
+  if (!env.MP_MARKETPLACE_TEST_SELLER_ID) return 'ignorado' as const
   // mpUserId é único: o piloto só pode ter um vendedor elegível.
   const pendente = await prisma.mercadoPagoVinculo.findFirst({
     where: { modoTeste: true, mpUserId: env.MP_MARKETPLACE_TEST_SELLER_ID, expiraEm: { lte: new Date(Date.now() + RENOVAR_ANTES_MS) } },
@@ -296,13 +335,13 @@ export async function renovarMarketplacePendente() {
 }
 
 export async function desvincularMarketplace(usuarioId: string) {
-  exigirConfiguracao()
+  const modo = exigirConfiguracao()
   return prisma.$transaction(async tx => {
     await bloquearDesignerAtivo(tx, usuarioId)
     // Apague o state pendente primeiro para impedir callbacks posteriores.
     // Não envie tokens ao navegador nem prometa revogação remota: esta operação é local.
     await tx.mercadoPagoOAuthEstado.deleteMany({ where: { usuarioId } })
-    await tx.mercadoPagoVinculo.deleteMany({ where: { usuarioId, modoTeste: true } })
-    return { disponivel: true, conectado: false, expiraEm: null, modoTeste: true }
+    await tx.mercadoPagoVinculo.deleteMany({ where: { usuarioId, modoTeste: modo === 'teste' } })
+    return { disponivel: true, conectado: false, expiraEm: null, modoTeste: modo === 'teste' }
   })
 }
