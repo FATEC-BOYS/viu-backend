@@ -594,6 +594,9 @@ model Fatura {
   dataVencimento       DateTime?
   dataPagamento        DateTime?
   descricao            String?
+  // Congelado na emissão. Faturas com split nunca geram saldo sacável no VIU.
+  recebimentoDireto    Boolean   @default(false)
+  marketplacePix       MarketplacePix?
 
   projetoId  String
   projeto    Projeto @relation("FaturasProjeto", fields: [projetoId], references: [id])
@@ -625,6 +628,28 @@ model Fatura {
   @@index([designerId])
   @@index([status])
   @@map("faturas")
+}
+
+/// Uma tentativa de Pix por fatura com split. O ID também é a chave de
+/// idempotência enviada ao provedor. Resultados incertos exigem conciliação.
+model MarketplacePix {
+  id               String   @id
+  faturaId         String   @unique
+  fatura           Fatura   @relation(fields: [faturaId], references: [id], onDelete: Restrict)
+  vendedorMpId     String
+  valor            Int
+  taxaPlataforma   Int
+  chaveEstorno     String   @unique
+  mpPaymentId      String?  @unique
+  status           String   @default("CRIANDO")
+  qrCode           String?
+  qrCodeText       String?
+  expiraEm         DateTime
+  criadoEm         DateTime @default(now())
+  atualizadoEm     DateTime @updatedAt
+
+  @@index([status])
+  @@map("marketplace_pix")
 }
 
 model Pagamento {

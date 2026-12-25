@@ -3,6 +3,7 @@ import { mpRefund } from './mercadoPagoService.js'
 import { formatCurrency } from '../utils/formatters.js'
 import { estadosQueLevamA, FATURA_TRANSITIONS, PAGAMENTO_TRANSITIONS } from '../utils/stateMachine.js'
 import { notificacaoService } from './notificacaoService.js'
+import { estornarPixMarketplace } from './marketplacePixService.js'
 
 /**
  * Devolver dinheiro ao cliente.
@@ -54,9 +55,9 @@ export async function aplicarEstornoNosLivros(
 ): Promise<boolean> {
   const fatura = await prisma.fatura.findUnique({
     where: { id: faturaId },
-    select: { valorLiquidoDesigner: true, designerId: true },
+    select: { valorLiquidoDesigner: true, designerId: true, recebimentoDireto: true },
   })
-  if (!fatura) return false
+  if (!fatura || fatura.recebimentoDireto) return false
 
   return prisma.$transaction(async (tx) => {
     const { count } = await tx.fatura.updateMany({
@@ -103,6 +104,7 @@ export async function estornarFatura(faturaId: string, motivo: string): Promise<
     select: {
       id: true,
       status: true,
+      recebimentoDireto: true,
       valor: true,
       valorLiquidoDesigner: true,
       designerId: true,
@@ -139,6 +141,11 @@ export async function estornarFatura(faturaId: string, motivo: string): Promise<
           ? 'esta fatura foi cancelada'
           : 'esta fatura não está paga'
     throw new Error(`Não há o que estornar: ${fato}.`)
+  }
+
+  if (fatura.recebimentoDireto) {
+    const aplicado = await estornarPixMarketplace(fatura.id)
+    return { aplicado, viaGateway: true, valorDevolvido: fatura.valor }
   }
 
   /*

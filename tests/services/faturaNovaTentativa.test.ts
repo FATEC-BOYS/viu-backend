@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest'
+import { env } from '../../src/config/env.js'
 
 vi.mock('../../src/database/client.js', async () => {
   const { criarPrismaMock } = await import('../helpers/prismaMock.js')
@@ -18,6 +19,9 @@ import { FaturaService } from '../../src/services/faturaService.js'
 const db = prisma as any
 const mp = mpPayment as any
 const service = new FaturaService()
+const cobrancaOriginal = env.COBRANCA_ATIVA
+beforeAll(() => { env.COBRANCA_ATIVA = true })
+afterAll(() => { env.COBRANCA_ATIVA = cobrancaOriginal })
 
 const CLIENTE = 'ccliente0000000001'
 const FATURA = 'cfatura00000000001'

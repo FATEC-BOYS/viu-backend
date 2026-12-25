@@ -183,6 +183,8 @@ const envSchema = z.object({
   // Vínculo de vendedores é separado da cobrança própria do VIU.
   MP_MARKETPLACE_OAUTH_ATIVO: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
   MP_MARKETPLACE_OAUTH_PRODUCAO_ATIVO: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
+  MP_MARKETPLACE_PIX_ATIVO: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
+  MP_MARKETPLACE_PIX_WEBHOOK_SECRET: z.string().default(''),
   MP_MARKETPLACE_MODO_TESTE: z.enum(['true', 'false']).default('true').transform(v => v === 'true'),
   // User ID de vendedor fictício confirmado no painel. Obrigatório para compatibilidade quando live_mode não é booleano.
   MP_MARKETPLACE_TEST_SELLER_ID: z.string().regex(/^\d*$/).default(''),
@@ -219,6 +221,19 @@ const envSchema = z.object({
     }
   }
 
+  if (data.MP_MARKETPLACE_PIX_ATIVO) {
+    let apiValida = false
+    try {
+      const api = new URL(data.API_PUBLIC_URL ?? '')
+      apiValida = api.protocol === 'https:' && !api.username && !api.password &&
+        !api.search && !api.hash && api.pathname === '/'
+    } catch { /* configuração incompleta */ }
+    if (!data.COBRANCA_ATIVA || !data.MP_MARKETPLACE_OAUTH_PRODUCAO_ATIVO ||
+        !data.MP_MARKETPLACE_PIX_WEBHOOK_SECRET.trim() || !apiValida) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['MP_MARKETPLACE_PIX_ATIVO'],
+        message: 'Pix marketplace exige cobrança, OAuth de produção, segredo de webhook e API_PUBLIC_URL HTTPS.' })
+    }
+  }
   if (data.MP_MARKETPLACE_OAUTH_PRODUCAO_ATIVO && (!data.MP_MARKETPLACE_OAUTH_ATIVO ||
       data.MP_MARKETPLACE_MODO_TESTE || data.MP_MARKETPLACE_CHECKOUT_TESTE_ATIVO ||
       data.NODE_ENV !== 'production' || process.env.RAILWAY_ENVIRONMENT_NAME !== 'production')) {

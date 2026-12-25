@@ -27,6 +27,7 @@ import { termosPlataformaRoutes } from './routes/termosPlataforma.js'
 import { contratoProjetoRoutes } from './routes/contratoProjeto.js'
 import { assinaturasRoutes } from './routes/assinaturas.js'
 import { marketplaceCheckoutTesteRoutes } from './routes/marketplaceCheckoutTeste.js'
+import { marketplacePixRoutes } from './routes/marketplacePix.js'
 import { mercadoPagoMarketplaceRoutes } from './routes/mercadoPagoMarketplace.js'
 import { faturasRoutes } from './routes/faturas.js'
 import { pagamentosRoutes } from './routes/pagamentos.js'
@@ -242,6 +243,7 @@ export async function buildServer() {
   await app.register(assinaturasRoutes)
   await app.register(mercadoPagoMarketplaceRoutes)
   await app.register(marketplaceCheckoutTesteRoutes)
+  await app.register(marketplacePixRoutes)
   await app.register(faturasRoutes)
   await app.register(pagamentosRoutes)
   await app.register(saquesRoutes)

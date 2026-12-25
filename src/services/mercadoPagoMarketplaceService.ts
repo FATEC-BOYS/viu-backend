@@ -365,6 +365,13 @@ export async function desvincularMarketplace(usuarioId: string) {
   const modo = exigirConfiguracao()
   return prisma.$transaction(async tx => {
     await bloquearDesignerAtivo(tx, usuarioId)
+    if (modo === 'producao') {
+      const pendente = await tx.marketplacePix.findFirst({
+        where: { fatura: { designerId: usuarioId }, status: { in: ['CRIANDO', 'INCERTO', 'PENDENTE', 'PROCESSANDO', 'REVISAR'] } },
+        select: { id: true },
+      })
+      if (pendente) throw new RecusaDeRegra('Há um Pix pendente de conciliação. Resolva-o antes de desvincular a conta.')
+    }
     // Apague o state pendente primeiro para impedir callbacks posteriores.
     // Não envie tokens ao navegador nem prometa revogação remota: esta operação é local.
     await tx.mercadoPagoOAuthEstado.deleteMany({ where: { usuarioId } })

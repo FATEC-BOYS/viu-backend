@@ -363,6 +363,16 @@ describe('ciclo de vida do vínculo piloto', () => {
     expect(fakeFetch).not.toHaveBeenCalled()
   })
 
+  it('preserva o vínculo de produção enquanto houver Pix por conciliar', async () => {
+    vi.stubEnv('RAILWAY_ENVIRONMENT_NAME', 'production')
+    Object.assign(env, { NODE_ENV: 'production', MP_MARKETPLACE_OAUTH_PRODUCAO_ATIVO: true,
+      MP_MARKETPLACE_MODO_TESTE: false, MP_MARKETPLACE_CHECKOUT_TESTE_ATIVO: false })
+    db.mercadoPagoVinculo.deleteMany.mockClear()
+    db.marketplacePix.findFirst.mockResolvedValueOnce({ id: 'pendente' })
+    await expect(desvincularMarketplace(ID)).rejects.toThrow('Pix pendente')
+    expect(db.mercadoPagoVinculo.deleteMany).not.toHaveBeenCalled()
+  })
+
   it('callback atrasado após desvinculação não recria o vínculo', async () => {
     const { state } = await preparar()
     await desvincularMarketplace(ID)

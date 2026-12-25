@@ -28,7 +28,7 @@ const DISPUTA_STATUS_BLOQUEANTES = estadosNaoTerminais(DISPUTA_TRANSITIONS)
 function disputasBloqueantesWhere(designerId: string) {
   return {
     status: { in: DISPUTA_STATUS_BLOQUEANTES },
-    fatura: { designerId },
+    fatura: { designerId, recebimentoDireto: false },
   }
 }
 
@@ -80,7 +80,7 @@ export class SaqueService {
     const [faturasPagas, saquesAtivos, disputasAbertas] = await Promise.all([
       prisma.fatura.aggregate({
         _sum: { valorLiquidoDesigner: true },
-        where: { designerId, status: 'PAGA' },
+        where: { designerId, status: 'PAGA', recebimentoDireto: false },
       }),
       prisma.saque.aggregate({
         _sum: { valor: true },
@@ -162,7 +162,7 @@ export class SaqueService {
         const [faturasPagas, saquesAtivos, disputasAbertas] = await Promise.all([
           tx.fatura.aggregate({
             _sum: { valorLiquidoDesigner: true },
-            where: { designerId, status: 'PAGA' },
+            where: { designerId, status: 'PAGA', recebimentoDireto: false },
           }),
           tx.saque.aggregate({
             _sum: { valor: true },
