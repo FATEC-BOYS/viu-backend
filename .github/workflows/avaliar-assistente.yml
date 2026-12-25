@@ -1,0 +1,42 @@
+name: Avaliar assistente
+
+# As perguntas de tests/assistente/casos.ts contra o modelo de verdade. Só roda
+# quando alguém aciona, porque gasta crédito. Não toca no VIU publicado.
+on:
+  workflow_dispatch:
+    inputs:
+      modelo:
+        description: Modelo da OpenAI, o mesmo que vai em OPENAI_ASSISTENTE_MODEL
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  avaliar:
+    name: Perguntas de teste
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # O env.ts exige banco, armazenamento e segredo para subir, mas a avaliação
+      # não usa nenhum deles: os endereços não existem (.invalid é reservado) e o
+      # segredo é sorteado a cada execução.
+      - name: Avaliar
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY_AVALIACAO }}
+          OPENAI_ASSISTENTE_MODEL: ${{ inputs.modelo }}
+          DATABASE_URL: postgresql://sem-banco.invalid/avaliacao
+          R2_ENDPOINT: https://sem-armazenamento.invalid
+          R2_ACCESS_KEY_ID: nao-usado
+          R2_SECRET_ACCESS_KEY: nao-usado
+        run: JWT_SECRET="$(openssl rand -hex 32)" npm run assistente:avaliar
