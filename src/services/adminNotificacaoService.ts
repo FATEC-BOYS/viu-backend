@@ -76,6 +76,71 @@ export async function notificarAdminNovoCadastro(usuario: NovoCadastro): Promise
   }
 }
 
+export interface NovoChamado {
+  id: string
+  assunto: string
+  nome: string
+  tipo: string
+}
+
+/**
+ * Aviso para a ADM quando alguém abre um chamado.
+ *
+ * Leva o assunto e o caminho, não a mensagem: o que a pessoa contou fica no
+ * VIU, atrás do login, e não espalhado numa caixa de e-mail.
+ */
+export async function notificarAdminNovoChamado(chamado: NovoChamado): Promise<void> {
+  const destino = env.ADMIN_NOTIFICATION_EMAIL
+  if (!destino) return
+
+  const resend = getResend()
+  if (!resend) {
+    console.info(
+      `[NOVO CHAMADO] ${chamado.id} — ADMIN_NOTIFICATION_EMAIL configurado, ` +
+        'mas sem RESEND_API_KEY o e-mail não sai.',
+    )
+    return
+  }
+
+  const link = `${env.FRONTEND_URL}/admin/suporte/${chamado.id}`
+  const perfil = ROTULO_TIPO[chamado.tipo] ?? chamado.tipo
+
+  const { error } = await resend.emails.send({
+    from: env.EMAIL_FROM,
+    to: destino,
+    subject: 'Novo chamado no VIU ♡',
+    html: buildNovoChamadoHtml({ ...chamado, perfil, link }),
+    text: [
+      'Novo chamado no VIU ♡',
+      '',
+      `Assunto: ${chamado.assunto}`,
+      `De: ${chamado.nome} (${perfil})`,
+      '',
+      `Responder: ${link}`,
+    ].join('\n'),
+  })
+
+  // O SDK devolve `{ error }` em vez de lançar — ver o aviso de novo cadastro.
+  if (error) throw new Error(`Resend recusou o aviso de novo chamado: ${error.message}`)
+}
+
+function buildNovoChamadoHtml(dados: NovoChamado & { perfil: string; link: string }): string {
+  return `
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="font-family:'Nunito',system-ui,sans-serif;background:#f3efff;margin:0;padding:40px 16px">
+  <div style="max-width:480px;margin:0 auto;background:#fffafc;border:2px dashed #e3b8d8;border-radius:26px;padding:36px;box-shadow:0 4px 0 #ecd9f5">
+    <p style="margin:0 0 4px;font-size:22px">♡</p>
+    <h2 style="margin:0 0 8px;color:#3d2c54;font-size:22px">Alguém pediu ajuda no VIU</h2>
+    <p style="margin:0 0 4px;color:#3d2c54;font-size:16px"><strong>${escapeHtml(dados.assunto)}</strong></p>
+    <p style="margin:0 0 24px;color:#6b5b8f;font-size:14px">${escapeHtml(dados.nome)} · ${escapeHtml(dados.perfil)}</p>
+    <a href="${escapeHtml(dados.link)}" style="display:inline-block;background:#c23d7d;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 22px;border-radius:999px">Abrir o chamado</a>
+  </div>
+</body>
+</html>`
+}
+
 interface DadosDoAviso extends NovoCadastro {
   perfil: string
   quando: string

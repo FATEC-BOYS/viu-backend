@@ -81,7 +81,7 @@ export interface ResumoAdmin {
     aprovacoesDecididas: number
   }
   funil: { janelaDias: number; criados: number; abertos: number; comFeedback: number; comDecisao: number }
-  precisaDeVoce: { saquesPendentes: number; disputasAbertas: number; linksTravados: number }
+  precisaDeVoce: { saquesPendentes: number; disputasAbertas: number; linksTravados: number; chamadosAbertos: number }
   fila: Array<{ tipo: 'SAQUE' | 'DISPUTA'; id: string; titulo: string; status: string; criadoEm: Date; href: string }>
   usuariosRecentes: Array<{
     id: string; nome: string; email: string; tipo: string; emailVerificado: boolean; criadoEm: Date
@@ -106,6 +106,7 @@ export async function obterResumoAdmin(fuso: string = FUSO_PADRAO): Promise<Resu
     aprovacoesSolicitadas, aprovacoesDecididas, saquesPendentes, disputasAbertas,
     funilBruto, travados, saques, disputas, usuariosRecentes,
     contasAtivas, designers, clientes, projetos, artes, emailsPendentes, designersSemProjeto, aprovacoesAtrasadas,
+    chamadosAbertos,
   ] = await Promise.all([
     prisma.usuario.count({ where: { criadoEm: { gte: desdeHoje } } }),
     prisma.projeto.count({ where: { criadoEm: { gte: desdeHoje } } }),
@@ -191,6 +192,8 @@ export async function obterResumoAdmin(fuso: string = FUSO_PADRAO): Promise<Resu
       WHERE a.status = 'PENDENTE' AND a."deletedAt" IS NULL
         AND COALESCE(a."versaoNumero", 1) = ar.versao AND a."criadoEm" < ${travadoAntesDe}
     `,
+    // Só ABERTO: em atendimento, a vez é de quem pediu ajuda.
+    prisma.chamado.count({ where: { status: 'ABERTO' } }),
   ])
 
   const funil = funilBruto[0] ?? { criados: 0, abertos: 0, com_feedback: 0, com_decisao: 0 }
@@ -241,6 +244,7 @@ export async function obterResumoAdmin(fuso: string = FUSO_PADRAO): Promise<Resu
       saquesPendentes,
       disputasAbertas,
       linksTravados: travados[0]?.total ?? 0,
+      chamadosAbertos,
     },
     fila,
     usuariosRecentes,

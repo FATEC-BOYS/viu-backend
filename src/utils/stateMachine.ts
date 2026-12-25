@@ -85,6 +85,16 @@ export const DISPUTA_TRANSITIONS: TransitionMap = {
 }
 
 /**
+ * Resolvido não é terminal: quem pediu ajuda pode dizer que não resolveu, e o
+ * chamado volta para a fila com a conversa inteira.
+ */
+export const CHAMADO_TRANSITIONS: TransitionMap = {
+  ABERTO:         ['EM_ATENDIMENTO', 'RESOLVIDO'],
+  EM_ATENDIMENTO: ['ABERTO', 'RESOLVIDO'],
+  RESOLVIDO:      ['ABERTO', 'EM_ATENDIMENTO'],
+}
+
+/**
  * Estados dos quais ainda se pode sair — os que têm ao menos uma transição.
  *
  * Serve para perguntar "isto já acabou?" sem repetir a lista de estados finais
@@ -163,6 +173,11 @@ const ROTULOS_STATUS: Record<string, Record<string, string>> = {
     ESCALADA: 'em análise da equipe do VIU',
     RESOLVIDA_DESIGNER: 'resolvida a favor do designer',
     RESOLVIDA_CLIENTE: 'resolvida a favor do cliente',
+  },
+  Chamado: {
+    ABERTO: 'aberto',
+    EM_ATENDIMENTO: 'em atendimento',
+    RESOLVIDO: 'resolvido',
   },
 }
 

@@ -78,7 +78,7 @@ describe('excluir a conta', () => {
     await service.deactivateUsuario(ID)
 
     expect(db.$transaction).toHaveBeenCalledTimes(1)
-    expect(db.$transaction.mock.calls[0][0]).toHaveLength(4)
+    expect(db.$transaction.mock.calls[0][0]).toHaveLength(5)
     expect(db.mercadoPagoOAuthEstado.deleteMany).toHaveBeenCalledWith({ where: { usuarioId: ID } })
     expect(db.mercadoPagoVinculo.deleteMany).toHaveBeenCalledWith({ where: { usuarioId: ID } })
     expect(db.sessao.updateMany).toHaveBeenCalledWith(
@@ -97,6 +97,11 @@ describe('excluir a conta', () => {
 
     expect(d).not.toHaveProperty('tipo')
     expect(d).not.toHaveProperty('criadoEm')
+  })
+
+  it('apaga as conversas com o suporte, que são texto livre', async () => {
+    await service.deactivateUsuario(ID)
+    expect(db.chamado.deleteMany).toHaveBeenCalledWith({ where: { usuarioId: ID } })
   })
 
   it('conta inexistente não vira exclusão silenciosa', async () => {

@@ -495,6 +495,9 @@ export class UsuarioService {
       // Não conserve segredos de recebimento nem tentativas OAuth da conta excluída.
       prisma.mercadoPagoOAuthEstado.deleteMany({ where: { usuarioId: id } }),
       prisma.mercadoPagoVinculo.deleteMany({ where: { usuarioId: id } }),
+      // Conversa com o suporte é texto livre: pode ter nome, telefone, o que a
+      // pessoa quis contar. Não dá para anonimizar, e nada obriga a guardar.
+      prisma.chamado.deleteMany({ where: { usuarioId: id } }),
     ])
   }
 

@@ -275,6 +275,35 @@ export const CreateTarefaRequestSchema = z.object({
   prazo: z.string().datetime('Data de prazo inválida').optional(),
 });
 
+/*
+ * `trim` antes do mínimo: dez espaços não são um pedido de ajuda. `tela` só
+ * aceita caminho interno e sem query — é contexto para quem atende, e a query
+ * pode carregar token de convite ou de verificação.
+ */
+const mensagemDeChamado = z.string().trim()
+  .min(2, 'Escreva a sua mensagem.')
+  .max(4000, 'A mensagem passou de 4.000 caracteres. Resuma um pouco e tente de novo.')
+
+export const AbrirChamadoRequestSchema = z.object({
+  assunto: z.string().trim()
+    .min(3, 'Diga em poucas palavras qual é o assunto.')
+    .max(120, 'O assunto passou de 120 caracteres. Deixe os detalhes para a mensagem.'),
+  mensagem: mensagemDeChamado,
+  tela: z.string().max(200).regex(/^\/[^?#\s]*$/, 'Tela inválida. Atualize a página e tente de novo.').optional(),
+}).strict()
+
+export const MensagemChamadoRequestSchema = z.object({ mensagem: mensagemDeChamado }).strict()
+
+export const StatusChamadoRequestSchema = z.object({
+  status: z.enum(['ABERTO', 'EM_ATENDIMENTO', 'RESOLVIDO']),
+}).strict()
+
+export const ListarChamadosQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  status: z.enum(['ABERTO', 'EM_ATENDIMENTO', 'RESOLVIDO']).optional(),
+})
+
 export const UpdateTarefaRequestSchema = z.object({
   titulo: z.string().min(1, 'Título da tarefa é obrigatório').optional(),
   descricao: z.string().optional(),
