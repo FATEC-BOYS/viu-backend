@@ -21,13 +21,29 @@ export function checkoutTesteAtivo() {
 
 function exigirTeste() { if (!checkoutTesteAtivo()) throw indisponivel() }
 
+class MpHttpErro extends Error {
+  readonly status: number
+  constructor(status: number) {
+    super('Mercado Pago recusou a operação de teste.')
+    this.status = status
+  }
+}
+
+function categoriaConsulta(erro: unknown) {
+  if (erro instanceof MpHttpErro && Number.isInteger(erro.status) && erro.status >= 400 && erro.status <= 599) {
+    return 'http_' + erro.status
+  }
+  if (erro instanceof Error && (erro.name === 'TimeoutError' || erro.name === 'AbortError')) return 'tempo_esgotado'
+  return 'consulta_indisponivel'
+}
+
 async function mp(path: string, access: string, body?: unknown) {
   const resposta = await fetch(API + path, {
     method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(8000),
     headers: { Authorization: 'Bearer ' + access, Accept: 'application/json', 'Content-Type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {}),
   })
-  if (!resposta.ok) throw new Error('Mercado Pago recusou a operação de teste.')
+  if (!resposta.ok) throw new MpHttpErro(resposta.status)
   const resultado: unknown = await resposta.json()
   if (!resultado || typeof resultado !== 'object' || Array.isArray(resultado)) {
     throw new Error('Resposta inválida do Mercado Pago no ambiente de teste.')
@@ -206,7 +222,7 @@ export async function reconciliarCheckoutTeste(paymentId: string, esperado?: str
   return atualizado?.pagamentoMpId === paymentId ? 'duplicado' : 'revisar'
 }
 
-type RegistroTeste = (resumo: { pagamentos: string[]; pedido: string }) => void
+type RegistroTeste = (resumo: { pagamentos: string[]; pedido: string; preferencia: string }) => void
 
 async function diagnosticarTentativa(projetoId: string, access: string, resultados: unknown[], registrar: RegistroTeste) {
   // Somente categorias fixas. Nunca registrar payload, URLs, identificadores ou mensagens do provedor.
@@ -228,20 +244,42 @@ async function diagnosticarTentativa(projetoId: string, access: string, resultad
     }
   })
   let pedido = 'consulta_indisponivel'
+  let preferencia = 'consulta_indisponivel'
   try {
     const c = await prisma.marketplaceCheckoutTeste.findUnique({ where: { projetoId } })
     if (c?.preferenceId) {
-      const busca = await mp('/merchant_orders/search?preference_id=' + encodeURIComponent(c.preferenceId), access)
-      if (Array.isArray(busca.elements)) {
-        const ordens = busca.elements.filter(o => o?.preference_id === c.preferenceId)
-        if (!busca.elements.length) pedido = 'sem_pedido'
-        else if (!ordens.length) pedido = 'preferencia_divergente'
-        else if (ordens.some(o => Array.isArray(o.payments) && o.payments.length)) pedido = 'com_pagamento'
-        else if (ordens.every(o => Array.isArray(o.payments))) pedido = 'sem_pagamento'
+      const preferenceId = c.preferenceId
+      const consultarPedido = async () => {
+        try {
+          const busca = await mp('/merchant_orders/search?preference_id=' + encodeURIComponent(preferenceId), access)
+          if (!Array.isArray(busca.elements)) return 'resposta_invalida'
+          const ordens = busca.elements.filter(o => o?.preference_id === preferenceId)
+          if (!busca.elements.length) return 'sem_pedido'
+          if (!ordens.length) return 'preferencia_divergente'
+          if (ordens.some(o => Array.isArray(o.payments) && o.payments.length)) return 'com_pagamento'
+          return ordens.every(o => Array.isArray(o.payments)) ? 'sem_pagamento' : 'resposta_invalida'
+        } catch (erro) { return categoriaConsulta(erro) }
       }
+      const consultarPreferencia = async () => {
+        try {
+          const pref = await mp('/checkout/preferences/' + encodeURIComponent(preferenceId), access)
+          if (!Array.isArray(pref.items)) return 'resposta_invalida'
+          const item = pref.items[0]
+          return String(pref.id) === preferenceId && String(pref.collector_id) === c.vendedorMpId &&
+            pref.external_reference === prefixo + projetoId && pref.items.length === 1 &&
+            item?.currency_id === 'BRL' && item?.quantity === 1 && item?.unit_price === c.valor / 100
+            ? 'confere' : 'divergente'
+        } catch (erro) { return categoriaConsulta(erro) }
+      }
+      const [pedidoConsultado, preferenciaConsultada] = await Promise.all([consultarPedido(), consultarPreferencia()])
+      pedido = pedidoConsultado
+      preferencia = preferenciaConsultada
     }
-  } catch { /* a consulta auxiliar não determina o status financeiro */ }
-  registrar({ pagamentos, pedido })
+  } catch (erro) {
+    pedido = categoriaConsulta(erro)
+    preferencia = categoriaConsulta(erro)
+  }
+  registrar({ pagamentos, pedido, preferencia })
 }
 
 // Consulta explícita. Não cria preferências nem aceita IDs enviados pelo navegador.
