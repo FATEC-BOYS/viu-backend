@@ -9,7 +9,7 @@ vi.mock('../../src/services/adminNotificacaoService.js', () => ({
 }))
 
 import prisma from '../../src/database/client.js'
-import { chamadoService } from '../../src/services/chamadoService.js'
+import { chamadoService, telaSemToken } from '../../src/services/chamadoService.js'
 import { notificacaoService } from '../../src/services/notificacaoService.js'
 import { notificarAdminNovoChamado } from '../../src/services/adminNotificacaoService.js'
 
@@ -60,6 +60,12 @@ describe('abrir', () => {
     vi.mocked(notificarAdminNovoChamado).mockRejectedValueOnce(new Error('Resend fora'))
     await expect(chamadoService.abrir(DONA, { assunto: 'Link', mensagem: 'Oi' })).resolves.toMatchObject({ id: 'ch1' })
   })
+})
+
+it('a tela registrada nunca leva o token do convite', () => {
+  expect(telaSemToken('/convites/segredo123')).toBe('/convites')
+  expect(telaSemToken('/equipes/convites/segredo123')).toBe('/equipes/convites')
+  expect(telaSemToken('/projetos/c123')).toBe('/projetos/c123')
 })
 
 describe('quem pode ver', () => {

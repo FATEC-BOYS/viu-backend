@@ -32,12 +32,20 @@ const AUTOR = { select: { id: true, nome: true, email: true, tipo: true } } as c
 const naoEncontrado = () =>
   new RecusaDeRegra('Chamado não encontrado. Confira o link e tente de novo.', 404)
 
+/*
+ * O caminho também carrega segredo: `/convites/<token>` abre o convite para
+ * quem o tiver. Quem atende precisa saber a tela, não o token.
+ */
+export function telaSemToken(tela: string): string {
+  return tela.replace(/(\/convites)\/.+$/, '$1')
+}
+
 export class ChamadoService {
   async abrir(pessoa: Pessoa, dados: AbrirChamadoInput) {
     const chamado = await prisma.chamado.create({
       data: {
         assunto: dados.assunto,
-        tela: dados.tela ?? null,
+        tela: dados.tela ? telaSemToken(dados.tela) : null,
         usuarioId: pessoa.id,
         mensagens: { create: { texto: dados.mensagem, autorId: pessoa.id } },
       },
