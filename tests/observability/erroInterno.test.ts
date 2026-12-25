@@ -46,6 +46,23 @@ describe('erroInterno', () => {
     expect(registro.err.stack).toContain('Error')
   })
 
+  it('falha de armazenamento vira 503 com código, sem vazar a causa', () => {
+    const { linhas, log } = capturar()
+    const reply = replyFalso()
+    const erro = Object.assign(new Error('The AWS Access Key Id you provided does not exist'), {
+      codigo: 'ARMAZENAMENTO_INDISPONIVEL',
+    })
+
+    erroInterno({ log } as never, reply, erro, 'Erro ao criar versão')
+
+    expect(reply.statusCode).toBe(503)
+    expect(reply.corpo.codigo).toBe('ARMAZENAMENTO_INDISPONIVEL')
+    expect(reply.corpo.message).toContain('não chegou ao armazenamento')
+    expect(JSON.stringify(reply.corpo)).not.toContain('Access Key')
+    // A causa continua no log, que é onde ela serve.
+    expect(JSON.parse(linhas[0]).err.message).toContain('Access Key')
+  })
+
   it('responde 500 sem devolver o erro interno a quem chamou', () => {
     const { log } = capturar()
     const reply = replyFalso()
