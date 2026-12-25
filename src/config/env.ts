@@ -173,6 +173,10 @@ const envSchema = z.object({
   MP_MARKETPLACE_MODO_TESTE: z.enum(['true', 'false']).default('true').transform(v => v === 'true'),
   // User ID de vendedor fictício confirmado no painel. Obrigatório para compatibilidade quando live_mode não é booleano.
   MP_MARKETPLACE_TEST_SELLER_ID: z.string().regex(/^\d*$/).default(''),
+  MP_MARKETPLACE_CHECKOUT_TESTE_ATIVO: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
+  MP_MARKETPLACE_TEST_BUYER_ID: z.string().regex(/^\d*$/).default(''),
+  MP_MARKETPLACE_CHECKOUT_WEBHOOK_SECRET: z.string().default(''),
+  MP_MARKETPLACE_CHECKOUT_FRONTEND_URL: z.string().default(''),
   MP_MARKETPLACE_CLIENT_ID: z.string().default(''),
   MP_MARKETPLACE_CLIENT_SECRET: z.string().default(''),
   MP_MARKETPLACE_REDIRECT_URI: z.string().default(''),
