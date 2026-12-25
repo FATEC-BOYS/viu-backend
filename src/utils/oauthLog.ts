@@ -14,7 +14,7 @@ type MotivoOAuthMarketplace =
   | 'codigo_invalido' | 'verificador_invalido' | 'provedor_indisponivel' | 'provedor_recusou'
   | 'resposta_json_invalida' | 'resposta_campos_invalidos' | 'token_real_recusado' | 'token_tipo_invalido'
   | 'escopo_insuficiente' | 'vendedor_ja_vinculado' | 'persistencia_falhou'
-  | 'vendedor_teste_nao_autorizado' | 'modo_teste_indeterminado'
+  | 'vendedor_teste_nao_autorizado' | 'modo_teste_indeterminado' | 'modo_producao_invalido'
 
 type DetalhesOAuthMarketplace = {
   httpStatus?: number

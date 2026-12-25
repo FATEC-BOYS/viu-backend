@@ -182,6 +182,7 @@ const envSchema = z.object({
   MP_WEBHOOK_SECRET: z.string().default(''),
   // Vínculo de vendedores é separado da cobrança própria do VIU.
   MP_MARKETPLACE_OAUTH_ATIVO: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
+  MP_MARKETPLACE_OAUTH_PRODUCAO_ATIVO: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
   MP_MARKETPLACE_MODO_TESTE: z.enum(['true', 'false']).default('true').transform(v => v === 'true'),
   // User ID de vendedor fictício confirmado no painel. Obrigatório para compatibilidade quando live_mode não é booleano.
   MP_MARKETPLACE_TEST_SELLER_ID: z.string().regex(/^\d*$/).default(''),
@@ -218,9 +219,16 @@ const envSchema = z.object({
     }
   }
 
+  if (data.MP_MARKETPLACE_OAUTH_PRODUCAO_ATIVO && (!data.MP_MARKETPLACE_OAUTH_ATIVO ||
+      data.MP_MARKETPLACE_MODO_TESTE || data.MP_MARKETPLACE_CHECKOUT_TESTE_ATIVO ||
+      data.NODE_ENV !== 'production' || process.env.RAILWAY_ENVIRONMENT_NAME !== 'production')) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['MP_MARKETPLACE_OAUTH_PRODUCAO_ATIVO'],
+      message: 'OAuth de produção exige ambiente Railway production, modo de teste desligado e OAuth ativo.' })
+  }
+
   if (data.MP_MARKETPLACE_OAUTH_ATIVO) {
-    if (!data.MP_MARKETPLACE_MODO_TESTE) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['MP_MARKETPLACE_MODO_TESTE'], message: 'Nesta etapa, o vínculo só pode funcionar em modo de teste.' })
+    if (!data.MP_MARKETPLACE_MODO_TESTE && !data.MP_MARKETPLACE_OAUTH_PRODUCAO_ATIVO) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['MP_MARKETPLACE_MODO_TESTE'], message: 'O vínculo real exige a flag explícita de produção.' })
     }
     if (!/^\d+$/.test(data.MP_MARKETPLACE_CLIENT_ID)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['MP_MARKETPLACE_CLIENT_ID'], message: 'Informe o Client ID numérico do marketplace.' })
@@ -234,6 +242,14 @@ const envSchema = z.object({
     try {
       const callback = new URL(data.MP_MARKETPLACE_REDIRECT_URI)
       const frontend = new URL(data.FRONTEND_URL)
+      if (data.MP_MARKETPLACE_OAUTH_PRODUCAO_ATIVO) {
+        const api = new URL(data.API_PUBLIC_URL ?? '')
+        const origens = data.ALLOWED_ORIGINS.split(',').map(o => o.trim())
+        if (api.protocol !== 'https:' || api.username || api.password || api.search || api.hash ||
+            api.pathname !== '/' || callback.origin !== api.origin || !origens.includes(frontend.origin)) {
+          throw new Error('URLs de produção inválidas')
+        }
+      }
       if (callback.pathname !== '/marketplace/mercado-pago/callback' || callback.search || callback.hash ||
         callback.username || callback.password || frontend.username || frontend.password ||
         !['http:', 'https:'].includes(callback.protocol) || !['http:', 'https:'].includes(frontend.protocol) ||
