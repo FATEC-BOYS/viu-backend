@@ -253,7 +253,7 @@ describe('OAuth Mercado Pago em ambiente de teste', () => {
     const res = await statusMarketplace(ID)
     expect(res).toEqual({ disponivel: true, conectado: true, expiraEm, modoTeste: true })
     expect(db.mercadoPagoVinculo.findUnique).toHaveBeenCalledWith({
-      where: { usuarioId: ID }, select: { expiraEm: true, modoTeste: true },
+      where: { usuarioId: ID }, select: { expiraEm: true, modoTeste: true, mpUserId: true },
     })
   })
 })
@@ -369,5 +369,40 @@ describe('ciclo de vida do vínculo piloto', () => {
     await expect(concluirMarketplace(ID, state, 'codigo')).rejects.toThrow('inválida')
     expect(db.mercadoPagoVinculo.create).not.toHaveBeenCalled()
     expect(fakeFetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('piloto OAuth em produção com provedor simulado', () => {
+  beforeEach(() => {
+    vi.stubEnv('RAILWAY_ENVIRONMENT_NAME', 'production')
+    Object.assign(env, { MP_MARKETPLACE_MODO_TESTE: false, MP_MARKETPLACE_OAUTH_PRODUCAO: true,
+      MP_MARKETPLACE_VENDEDOR_PILOTO: '12345', MP_MARKETPLACE_TEST_BUYER_ID: '',
+      MP_MARKETPLACE_TEST_SELLER_ID: '', MP_MARKETPLACE_CHECKOUT_TESTE_ATIVO: false })
+  })
+  afterEach(() => { vi.unstubAllEnvs() })
+
+  it('bloqueia em staging mesmo com autorização explícita', async () => {
+    vi.stubEnv('RAILWAY_ENVIRONMENT_NAME', 'staging')
+    await expect(iniciarMarketplace(ID)).rejects.toThrow()
+    expect(fakeFetch).not.toHaveBeenCalled()
+  })
+  it.each([{live_mode:false},{live_mode:undefined},{live_mode:true,user_id:987}])('recusa modo ou identidade incompatível %j', async delta => {
+    const { state } = await preparar()
+    fakeFetch.mockResolvedValueOnce(new Response(JSON.stringify({...token,...delta})))
+    await expect(concluirMarketplace(ID,state,'codigo')).rejects.toThrow()
+    expect(db.mercadoPagoVinculo.create).not.toHaveBeenCalled()
+  })
+  it('renova somente o vendedor autorizado e separa o contexto das credenciais', async () => {
+    const { state } = await preparar()
+    fakeFetch.mockImplementation(async () => new Response(JSON.stringify({...token,live_mode:true})))
+    await expect(concluirMarketplace(ID,state,'codigo')).resolves.toBe('conectado')
+    const dados = db.mercadoPagoVinculo.create.mock.calls[0][0].data
+    expect(dados.modoTeste).toBe(false)
+    expect(() => decifrarCredencial(dados.accessTokenCifrado,'access:' + ID + ':12345')).toThrow()
+    db.mercadoPagoVinculo.findUnique.mockResolvedValue({...dados,expiraEm:new Date(0)})
+    await expect(renovarMarketplaceSeNecessario(ID)).resolves.toBe('renovado')
+    for (const [,opts] of fakeFetch.mock.calls) expect(JSON.parse(opts.body)).not.toHaveProperty('test_token')
+    await desvincularMarketplace(ID)
+    expect(db.mercadoPagoVinculo.deleteMany).toHaveBeenCalledWith({where:{usuarioId:ID,modoTeste:false}})
   })
 })
