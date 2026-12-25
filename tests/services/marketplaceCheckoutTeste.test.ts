@@ -124,3 +124,30 @@ describe('conferência independente do webhook', () => {
     expect(fake.mock.calls.every(([,opts]) => opts.method === 'GET')).toBe(true)
   })
 })
+
+describe('renovação explícita de link de teste expirado', () => {
+  beforeEach(() => {
+    db.marketplaceCheckoutTeste.findUnique.mockResolvedValue({...c, checkoutUrl:'antigo', expiraEm:new Date(0)})
+    fake.mockResolvedValueOnce(resposta(conta))
+  })
+  it.each(['approved','pending','in_process','refunded','desconhecido'])('bloqueia %s', async status => {
+    fake.mockResolvedValueOnce(resposta({paging:{total:1},results:[{...payment,status}]}))
+    await expect(criarCheckoutTeste(p.id,p.clienteId,'CLIENTE')).rejects.toThrow()
+    expect(db.marketplaceCheckoutTeste.updateMany).not.toHaveBeenCalled()
+    expect(fake).toHaveBeenCalledTimes(2)
+  })
+  it('bloqueia uma segunda reserva simultânea', async () => {
+    fake.mockResolvedValueOnce(resposta({paging:{total:0},results:[]}))
+    db.marketplaceCheckoutTeste.updateMany.mockResolvedValueOnce({count:0})
+    await expect(criarCheckoutTeste(p.id,p.clienteId,'CLIENTE')).rejects.toThrow()
+    expect(fake).toHaveBeenCalledTimes(2)
+  })
+  it('substitui link expirado sem pagamentos', async () => {
+    const url='https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=nova'
+    fake.mockResolvedValueOnce(resposta({paging:{total:0},results:[]}))
+      .mockResolvedValueOnce(resposta({id:'nova',collector_id:123,init_point:url}))
+    expect(await criarCheckoutTeste(p.id,p.clienteId,'CLIENTE')).toEqual({url})
+    expect(db.marketplaceCheckoutTeste.create).not.toHaveBeenCalled()
+    expect(db.marketplaceCheckoutTeste.updateMany.mock.invocationCallOrder[0]).toBeLessThan(fake.mock.invocationCallOrder[2])
+  })
+})
