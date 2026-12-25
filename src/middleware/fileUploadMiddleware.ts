@@ -271,6 +271,10 @@ export async function validateArteVersaoUpload(
       category,
       fields: {
         descricao: fields?.descricao?.value?.trim() || null,
+        // String JSON crua ('["id1","id2"]'): quem interpreta é o controller,
+        // com tolerância a JSON inválido. Sem repassar aqui, o campo morria
+        // neste middleware e a marcação nunca chegava ao serviço.
+        feedbackIds: fields?.feedbackIds?.value ?? null,
       },
     }
   } catch (erro) {

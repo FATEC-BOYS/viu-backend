@@ -6,6 +6,27 @@ import { erroInterno } from '../utils/erroInterno.js'
 
 const arteVersaoService = new ArteVersaoService()
 
+/*
+ * O campo multipart `feedbackIds` chega como string JSON ('["id1","id2"]').
+ *
+ * JSON inválido, ou JSON que não é lista de strings, vira lista vazia em vez
+ * de erro: marcar feedback atendido é opcional e nunca pode derrubar o
+ * upload da entrega. Quem confere se cada id é desta arte é o serviço.
+ */
+export function parseFeedbackIds(bruto: unknown): string[] {
+  let valor: unknown = bruto
+  if (typeof bruto === 'string') {
+    if (!bruto.trim()) return []
+    try {
+      valor = JSON.parse(bruto)
+    } catch {
+      return []
+    }
+  }
+  if (!Array.isArray(valor)) return []
+  return valor.filter((id): id is string => typeof id === 'string' && id.length > 0)
+}
+
 export async function listarVersoes(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   try {
     const { id: arteId } = request.params as { id: string }
@@ -65,6 +86,7 @@ export async function uploadNovaVersao(request: FastifyRequest, reply: FastifyRe
     }
 
     const descricao = upload.fields?.descricao ?? undefined
+    const feedbackIds = parseFeedbackIds(upload.fields?.feedbackIds)
 
     const versao = await arteVersaoService.criarVersao({
       arteId,
@@ -74,6 +96,7 @@ export async function uploadNovaVersao(request: FastifyRequest, reply: FastifyRe
       mimetype: upload.mimetype,
       size: upload.size,
       descricao,
+      feedbackIds,
     })
 
     reply.status(201).send({ message: 'Nova versão criada com sucesso', data: versao, success: true })

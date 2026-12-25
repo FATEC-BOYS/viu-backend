@@ -255,7 +255,11 @@ export class ArteService {
       where: { id },
       include: {
         autor: { select: { id: true, nome: true, avatar: true } },
-        projeto: { select: { id: true, nome: true } },
+        // O cliente vai junto, como na listagem: sem ele o detalhe dizia
+        // "Cliente —" mesmo com o projeto tendo cliente.
+        projeto: {
+          select: { id: true, nome: true, cliente: { select: { id: true, nome: true } } },
+        },
         feedbacks: {
           include: {
             autor: { select: { id: true, nome: true, avatar: true } },
@@ -270,7 +274,20 @@ export class ArteService {
         },
       },
     })
-    return arte
+    if (!arte) return arte
+
+    /*
+     * As tarefas são do projeto, não da arte: `Tarefa` só tem `projetoId`,
+     * sem `arteId`. A aba Tarefas do detalhe mostra então as tarefas do
+     * projeto a que a arte pertence — era a única aba sem dado nenhum
+     * vindo do servidor.
+     */
+    const tarefas = await prisma.tarefa.findMany({
+      where: { projetoId: arte.projetoId },
+      include: { responsavel: { select: { id: true, nome: true } } },
+      orderBy: { criadoEm: 'desc' },
+    })
+    return { ...arte, tarefas }
   }
 
   /**

@@ -198,9 +198,45 @@ describe('ArteService.facetasDeArtes', () => {
 
 describe('ArteService.getArteById', () => {
   it('deve retornar arte por ID', async () => {
-    vi.mocked(prisma.arte.findUnique).mockResolvedValue({ id: '1' } as any)
+    vi.mocked(prisma.arte.findUnique).mockResolvedValue({ id: '1', projetoId: 'p1' } as any)
+    vi.mocked(prisma.tarefa.findMany).mockResolvedValue([] as any)
     const result = await service.getArteById('1')
     expect(result?.id).toBe('1')
+  })
+
+  /*
+   * A aba Tarefas do detalhe vinha vazia porque o detalhe não trazia tarefa
+   * nenhuma, e o cabeçalho dizia "Cliente —" porque o projeto vinha só com
+   * id e nome. Tarefa é do projeto (não tem arteId), então o detalhe busca
+   * as do projeto da arte.
+   */
+  it('traz as tarefas do projeto e o cliente do projeto', async () => {
+    vi.mocked(prisma.arte.findUnique).mockResolvedValue({
+      id: '1',
+      projetoId: 'p1',
+      projeto: { id: 'p1', nome: 'Loja', cliente: { id: 'c1', nome: 'Cliente Um' } },
+    } as any)
+    const tarefas = [{ id: 't1', titulo: 'Ajustar capa', responsavel: { id: 'd1', nome: 'Designer' } }]
+    vi.mocked(prisma.tarefa.findMany).mockResolvedValue(tarefas as any)
+
+    const result: any = await service.getArteById('1')
+
+    expect(result.projeto.cliente).toEqual({ id: 'c1', nome: 'Cliente Um' })
+    expect(result.tarefas).toEqual(tarefas)
+    expect(prisma.tarefa.findMany).toHaveBeenCalledWith({
+      where: { projetoId: 'p1' },
+      include: { responsavel: { select: { id: true, nome: true } } },
+      orderBy: { criadoEm: 'desc' },
+    })
+    // O cliente precisa ser pedido ao Prisma, não só repassado se vier.
+    const chamada = vi.mocked(prisma.arte.findUnique).mock.calls[0][0] as any
+    expect(chamada.include.projeto.select.cliente).toEqual({ select: { id: true, nome: true } })
+  })
+
+  it('arte inexistente continua null, sem buscar tarefas', async () => {
+    vi.mocked(prisma.arte.findUnique).mockResolvedValue(null)
+    expect(await service.getArteById('x')).toBeNull()
+    expect(prisma.tarefa.findMany).not.toHaveBeenCalled()
   })
 })
 
