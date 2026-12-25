@@ -194,11 +194,11 @@ export async function statusMarketplace(usuarioId: string) {
   if (!modo) return { disponivel: false, conectado: false }
   const vinculo = await prisma.mercadoPagoVinculo.findUnique({
     where: { usuarioId },
-    select: { expiraEm: true, modoTeste: true },
+    select: { expiraEm: true, modoTeste: true, requerReconexao: true },
   })
   return {
     disponivel: true,
-    conectado: !!vinculo && vinculo.modoTeste === (modo === 'teste') && vinculo.expiraEm > new Date(),
+    conectado: !!vinculo && !vinculo.requerReconexao && vinculo.modoTeste === (modo === 'teste') && vinculo.expiraEm > new Date(),
     expiraEm: vinculo && vinculo.modoTeste === (modo === 'teste') ? vinculo.expiraEm : null,
     modoTeste: modo === 'teste',
   }
@@ -291,6 +291,7 @@ function dadosVinculo(usuarioId: string, token: z.infer<typeof tokenSchema>, mod
     refreshTokenCifrado: cifrarCredencial(token.refresh_token, `refresh:${usuarioId}:${token.user_id}`),
     escopo: token.scope,
     modoTeste: modo === 'teste',
+    requerReconexao: false,
     expiraEm: new Date(Date.now() + token.expires_in * 1000),
   }
 }
@@ -303,6 +304,7 @@ export async function renovarMarketplaceSeNecessario(usuarioId: string) {
   return prisma.$transaction(async tx => {
     await bloquearDesignerAtivo(tx, usuarioId)
     const vinculo = await tx.mercadoPagoVinculo.findUnique({ where: { usuarioId } })
+    if (vinculo?.requerReconexao) return 'reconectar' as const
     if (!vinculo || vinculo.modoTeste !== (modo === 'teste') ||
         (modo === 'teste' && vinculo.mpUserId !== permitido) ||
         vinculo.expiraEm.getTime() > Date.now() + RENOVAR_ANTES_MS) return 'ignorado' as const
@@ -313,7 +315,21 @@ export async function renovarMarketplaceSeNecessario(usuarioId: string) {
     } catch (erro) {
       if (erro instanceof OAuthMarketplaceErro && erro.motivo === 'provedor_recusou' &&
           erro.detalhes.httpStatus === 400 && erro.detalhes.codigoProvedor === 'invalid_grant') {
-        // A autorização não pode mais ser renovada: remova as credenciais e peça reconexão.
+        // Um Pix pendente ainda pertence a este vendedor. Preserve a identidade
+        // para permitir reconectar a mesma conta e conciliar o pagamento.
+        if (modo === 'producao') {
+          const pendente = await tx.marketplacePix.findFirst({
+            where: { fatura: { designerId: usuarioId }, status: { in: ['CRIANDO', 'INCERTO', 'PENDENTE', 'PROCESSANDO', 'REVISAR'] } },
+            select: { id: true },
+          })
+          if (pendente) {
+            await tx.mercadoPagoVinculo.update({ where: { usuarioId }, data: {
+              requerReconexao: true, expiraEm: new Date(0), accessTokenCifrado: '', refreshTokenCifrado: '',
+            } })
+            return 'reconectar' as const
+          }
+        }
+        // Sem pagamentos pendentes, remova as credenciais inválidas.
         await tx.mercadoPagoVinculo.deleteMany({ where: { usuarioId, modoTeste: modo === 'teste' } })
         return 'reconectar' as const
       }
@@ -335,7 +351,7 @@ export async function renovarMarketplacePendente() {
     let renovados = 0, reconectar = 0, falhas = 0
     for (;;) {
       const lote = await prisma.mercadoPagoVinculo.findMany({
-        where: { modoTeste: false, expiraEm: { lte: new Date(Date.now() + RENOVAR_ANTES_MS) },
+        where: { modoTeste: false, requerReconexao: false, expiraEm: { lte: new Date(Date.now() + RENOVAR_ANTES_MS) },
           ...(ultimoId ? { usuarioId: { gt: ultimoId } } : {}) },
         orderBy: { usuarioId: 'asc' }, take: 50, select: { usuarioId: true },
       })

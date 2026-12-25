@@ -22,6 +22,8 @@ O código prepara o Checkout Transparente com split 1:1. Nenhuma cobrança é ha
 
 Este caminho admite uma tentativa por fatura. Pix expirado, recusado ou incerto exige análise e resolução operacional antes de emitir uma nova fatura. Não apagar tentativas nem repetir cobranças com outra chave sem consultar o Mercado Pago. Investigar estados `INCERTO` e `REVISAR` pelo identificador e pela referência externa, preservando o histórico. Se o vínculo for revogado no provedor, reconectar a mesma conta para conciliar ou estornar.
 
+Se a renovação OAuth falhar com `invalid_grant` enquanto houver Pix pendente, o vínculo preserva a identidade do vendedor e remove os tokens inválidos. A reconexão da mesma conta restaura as credenciais necessárias à conciliação.
+
 Desligar a flag impede novas faturas diretas e novos Pix desse fluxo. Para conciliar pagamentos existentes, manter OAuth, credenciais e segredo do webhook configurados até resolver as pendências. O piloto de staging valida OAuth com conta fictícia e não comprova a liquidação do split em produção.
 
 ## Referências

@@ -1230,6 +1230,7 @@ model MercadoPagoVinculo {
   refreshTokenCifrado String
   escopo             String
   modoTeste          Boolean
+  requerReconexao    Boolean  @default(false)
   expiraEm           DateTime
   criadoEm           DateTime @default(now())
   atualizadoEm       DateTime @updatedAt

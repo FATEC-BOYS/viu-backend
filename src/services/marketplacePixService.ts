@@ -151,7 +151,8 @@ export async function criarPixMarketplace(faturaId: string, usuarioId: string, c
     const vinculo = await tx.mercadoPagoVinculo.findUnique({ where: { usuarioId: f.designerId } })
     if (!atual || !atual.recebimentoDireto || atual.status !== 'PENDENTE' || atual.clienteId !== usuarioId ||
         atual.designerId !== f.designerId || atual.valor !== f.valor || atual.taxaPlataforma !== f.taxaPlataforma ||
-        !vinculo || vinculo.modoTeste || vinculo.mpUserId !== vendedor.id) throw recusar()
+        !vinculo || vinculo.modoTeste || vinculo.requerReconexao || vinculo.expiraEm <= new Date() ||
+        vinculo.mpUserId !== vendedor.id) throw recusar()
     const existente = await tx.marketplacePix.findUnique({ where: { faturaId } })
     if (existente) return { existente }
     const criado = await tx.marketplacePix.create({ data: {

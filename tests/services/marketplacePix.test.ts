@@ -163,4 +163,36 @@ describe('Pix marketplace', () => {
     expect(fetchMock).not.toHaveBeenCalled()
     await app.close()
   })
+  it('consulta o pagamento autenticado e confirma o webhook uma única vez', async () => {
+    const ts = Math.floor(Date.now() / 1000)
+    const hash = createHmac('sha256', 'segredo-ficticio').update(`id:789;request-id:req;ts:${ts};`).digest('hex')
+    const app = Fastify()
+    await app.register(marketplacePixRoutes)
+    const op = { method: 'POST' as const, url: '/marketplace/mercado-pago/pix/webhook?data.id=789',
+      headers: { 'x-signature': `ts=${ts},v1=${hash}`, 'x-request-id': 'req' },
+      payload: { type: 'payment', data: { id: 789 }, user_id: 123, live_mode: true } }
+    fetchMock.mockImplementation(async () => resposta(payment))
+    expect((await app.inject(op)).statusCode).toBe(200)
+    expect(fetchMock).toHaveBeenCalledWith('https://api.mercadopago.com/v1/payments/789',
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer token-ficticio' }) }))
+    expect(db.fatura.update).toHaveBeenCalledTimes(1)
+    db.marketplacePix.findUnique.mockResolvedValue({ ...tentativa, status: 'APROVADO', mpPaymentId: '789' })
+    db.fatura.findUnique.mockResolvedValue({ ...fatura, status: 'PAGA' })
+    expect((await app.inject(op)).statusCode).toBe(200)
+    expect(db.fatura.update).toHaveBeenCalledTimes(1)
+    await app.close()
+  })
+  it('pede reentrega quando a consulta autenticada falha', async () => {
+    const ts = Math.floor(Date.now() / 1000)
+    const hash = createHmac('sha256', 'segredo-ficticio').update(`id:789;request-id:req;ts:${ts};`).digest('hex')
+    fetchMock.mockRejectedValue(new Error('falha-ficticia'))
+    const app = Fastify()
+    await app.register(marketplacePixRoutes)
+    const r = await app.inject({ method: 'POST', url: '/marketplace/mercado-pago/pix/webhook?data.id=789',
+      headers: { 'x-signature': `ts=${ts},v1=${hash}`, 'x-request-id': 'req' },
+      payload: { type: 'payment', data: { id: 789 }, user_id: 123, live_mode: true } })
+    expect(r.statusCode).toBe(503)
+    expect(db.fatura.update).not.toHaveBeenCalled()
+    await app.close()
+  })
 })

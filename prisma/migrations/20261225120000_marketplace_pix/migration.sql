@@ -1,5 +1,6 @@
 -- Faturas existentes mantêm o canal anterior.
 ALTER TABLE "faturas" ADD COLUMN IF NOT EXISTS "recebimentoDireto" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "mercado_pago_vinculos" ADD COLUMN IF NOT EXISTS "requerReconexao" BOOLEAN NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS "marketplace_pix" (
   "id" TEXT NOT NULL,
