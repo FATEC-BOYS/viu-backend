@@ -104,6 +104,29 @@ export async function assinaturaVigente(usuarioId: string): Promise<Vigencia> {
     }
   }
 
+  /*
+   * Checkout aberto não é plano contratado.
+   *
+   * A linha PENDENTE nasce quando o checkout é criado, antes de qualquer
+   * pagamento — e esta função é quem responde pela taxa da fatura e pelo
+   * teto de projetos/artes. Devolver o plano pago aqui concedia os limites
+   * e a taxa dele a quem só clicou em assinar, inclusive a quem abandonou
+   * o checkout no meio do upgrade e nunca pagou.
+   *
+   * A linha continua sendo devolvida em `assinatura`, para a tela poder
+   * dizer que há um checkout pendente (e de qual plano); o plano em vigor,
+   * até o webhook ativar a assinatura, segue sendo o Gratuito.
+   */
+  if (assinatura.status === 'PENDENTE') {
+    const gratuito = await planoGratuitoDoDesigner()
+    return {
+      assinatura,
+      plano: gratuito ? comPlanoFormatado(gratuito) : comPlanoFormatado(assinatura.plano),
+      vigenteAte: null,
+      cancelada: false,
+    }
+  }
+
   const cancelada = assinatura.status === 'ATIVA' && !assinatura.renovacaoAutomatica
   return {
     assinatura,
