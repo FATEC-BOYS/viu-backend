@@ -7,7 +7,8 @@ export interface BuscaOptions {
   status?: string
   dataInicio?: string
   dataFim?: string
-  projetoIds?: string[] // access-control scope for non-admins
+  /** Escopo de acesso: `[]` devolve nada; ausente (ADMIN) não filtra. */
+  projetoIds?: string[]
 }
 
 export class BuscaService {
@@ -20,7 +21,7 @@ export class BuscaService {
     ]
 
     if (status) conditions.push(Prisma.sql`status = ${status}`)
-    if (projetoIds?.length) conditions.push(Prisma.sql`id = ANY(${projetoIds}::text[])`)
+    if (projetoIds) conditions.push(Prisma.sql`id = ANY(${projetoIds}::text[])`)
     if (dataInicio) conditions.push(Prisma.sql`"criadoEm" >= ${new Date(dataInicio)}::timestamp`)
     if (dataFim) conditions.push(Prisma.sql`"criadoEm" <= ${new Date(dataFim)}::timestamp`)
 
@@ -55,7 +56,7 @@ export class BuscaService {
     ]
 
     if (status) conditions.push(Prisma.sql`status = ${status}`)
-    if (projetoIds?.length) conditions.push(Prisma.sql`"projetoId" = ANY(${projetoIds}::text[])`)
+    if (projetoIds) conditions.push(Prisma.sql`"projetoId" = ANY(${projetoIds}::text[])`)
     if (dataInicio) conditions.push(Prisma.sql`"criadoEm" >= ${new Date(dataInicio)}::timestamp`)
     if (dataFim) conditions.push(Prisma.sql`"criadoEm" <= ${new Date(dataFim)}::timestamp`)
 
