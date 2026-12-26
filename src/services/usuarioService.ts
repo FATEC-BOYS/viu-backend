@@ -266,6 +266,14 @@ export class UsuarioService {
     return { usuarios, total }
   }
 
+  /** A primeira data fica: rever o tour não reescreve quando ele foi visto. */
+  async dispensarTour(id: string): Promise<void> {
+    await prisma.usuario.updateMany({
+      where: { id, tourDispensadoEm: null },
+      data: { tourDispensadoEm: new Date() },
+    })
+  }
+
   async getUsuarioById(id: string) {
     const usuario = await prisma.usuario.findUnique({
       where: { id },
@@ -282,6 +290,7 @@ export class UsuarioService {
         // virava undefined no cliente e o aviso de confirmação sumia da tela
         // — inclusive para quem não tinha confirmado nada.
         emailVerificado: true,
+        tourDispensadoEm: true,
         criadoEm: true,
         atualizadoEm: true,
         _count: {

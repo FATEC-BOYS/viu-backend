@@ -3,6 +3,7 @@ import { env } from '../config/env.js'
 import {
   listUsuarios,
   getUsuarioById,
+  dispensarTour,
   createUsuario,
   resolverClienteHandler,
   updateUsuario,
@@ -126,6 +127,8 @@ export async function usuariosRoutes(fastify: FastifyInstance) {
   }, loginUsuario)
 
   fastify.get('/auth/me', { preHandler: [authenticate] }, getCurrentUser)
+
+  fastify.post('/usuarios/eu/tour', { preHandler: [authenticate] }, dispensarTour)
 
   fastify.put(
     '/usuarios/:id',
