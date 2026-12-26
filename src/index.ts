@@ -37,6 +37,7 @@ import { aceitesRoutes } from './routes/aceites.js'
 import { disputasRoutes } from './routes/disputas.js'
 import { equipesRoutes } from './routes/equipes.js'
 import { convitesRoutes } from './routes/convites.js'
+import { convitesDesignerRoutes } from './routes/convitesDesigner.js'
 import { equipeConvitesRoutes } from './routes/equipeConvites.js'
 import { arteVersoesRoutes } from './routes/arteVersoes.js'
 import { buscaRoutes } from './routes/busca.js'
@@ -254,6 +255,7 @@ export async function buildServer() {
   await app.register(assistenteRoutes)
   await app.register(equipesRoutes)
   await app.register(convitesRoutes)
+  await app.register(convitesDesignerRoutes)
   await app.register(equipeConvitesRoutes)
   await app.register(arteVersoesRoutes)
   await app.register(buscaRoutes)

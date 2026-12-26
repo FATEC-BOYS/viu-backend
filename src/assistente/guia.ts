@@ -160,6 +160,12 @@ SVG não é aceito. Exporte em PNG ou PDF.`,
 - "Não conseguimos abrir agora": o problema é nosso. Tente de novo em alguns instantes.`,
   },
   {
+    publico: 'CLIENTE',
+    pergunta: 'Como chamo outro designer para o VIU?',
+    resposta: 'No Dashboard, clique em "Chamar designer" e mande o link pelo WhatsApp. Cada link serve para um designer. Quem aceitar recebe seu nome e contato.',
+    destino: 'DASHBOARD',
+  },
+  {
     publico: 'TODOS',
     pergunta: 'Como troco minha senha?',
     resposta: 'Em Perfil, na parte Segurança, clique em "Alterar senha".',
