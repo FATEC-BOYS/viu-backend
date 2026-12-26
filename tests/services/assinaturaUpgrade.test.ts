@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../../src/database/client.js', async () => {
   const { criarPrismaMock } = await import('../helpers/prismaMock.js')
@@ -16,6 +16,9 @@ import { mpPreApproval } from '../../src/services/mercadoPagoService.js'
 import { AssinaturaService } from '../../src/services/assinaturaService.js'
 import { assinaturaVigente } from '../../src/services/assinaturaVigente.js'
 import { RecusaDeRegra } from '../../src/utils/recusaDeRegra.js'
+import { env } from '../../src/config/env.js'
+
+const cobrancaOriginal = env.COBRANCA_ATIVA
 
 const service = new AssinaturaService()
 
@@ -55,6 +58,7 @@ function linha(extra: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  env.COBRANCA_ATIVA = true
   vi.mocked(prisma.plano.findUnique).mockResolvedValue(PRO as never)
   vi.mocked(prisma.plano.findFirst).mockResolvedValue(GRATUITO as never)
   vi.mocked(prisma.assinatura.findMany).mockResolvedValue([] as never)
@@ -69,6 +73,10 @@ beforeEach(() => {
   vi.mocked(mpPreApproval.update).mockResolvedValue({} as never)
 })
 
+afterEach(() => {
+  env.COBRANCA_ATIVA = cobrancaOriginal
+})
+
 /*
  * O cadastro cria a linha do Gratuito como ATIVA, e `criarAssinatura`
  * recusava qualquer assinatura nova de quem já tinha uma ATIVA/PENDENTE.
@@ -76,6 +84,29 @@ beforeEach(() => {
  * pago — o upgrade é o caminho normal, não um conflito.
  */
 describe('Upgrade do Gratuito para plano pago', () => {
+  it('não cria checkout pago nem altera o Gratuito com a cobrança desligada', async () => {
+    env.COBRANCA_ATIVA = false
+    vi.mocked(prisma.assinatura.findMany).mockResolvedValue([linha()] as never)
+
+    const erro = await service.criarAssinatura('designer1', PRO.id, 'd@exemplo.com').catch((e) => e)
+
+    expect(erro).toBeInstanceOf(RecusaDeRegra)
+    expect(erro.statusCode).toBe(409)
+    expect(mpPreApproval.create).not.toHaveBeenCalled()
+    expect(prisma.assinatura.updateMany).not.toHaveBeenCalled()
+    expect(prisma.assinatura.create).not.toHaveBeenCalled()
+  })
+
+  it('permite contratar o Gratuito sem chamar o Mercado Pago com a cobrança desligada', async () => {
+    env.COBRANCA_ATIVA = false
+    vi.mocked(prisma.plano.findUnique).mockResolvedValue(GRATUITO as never)
+
+    const resultado = await service.criarAssinatura('designer1', GRATUITO.id, 'd@exemplo.com')
+
+    expect(resultado.status).toBe('ATIVA')
+    expect(mpPreApproval.create).not.toHaveBeenCalled()
+  })
+
   it('cria o checkout pago e encerra o Gratuito na mesma transação', async () => {
     vi.mocked(prisma.assinatura.findMany).mockResolvedValue([linha()] as never)
 
@@ -217,6 +248,7 @@ describe('O que continua recusado', () => {
  */
 describe('Cancelar o checkout pendente', () => {
   it('encerra o pendente no gateway e no banco, voltando ao Gratuito', async () => {
+    env.COBRANCA_ATIVA = false
     vi.mocked(prisma.assinatura.findUnique).mockResolvedValue(
       linha({
         id: 'a-pendente',

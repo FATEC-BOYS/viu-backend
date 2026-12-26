@@ -121,6 +121,12 @@ export class AssinaturaService {
       })
     }
 
+    // A flag também deve impedir novos checkouts de assinatura paga. O plano
+    // gratuito, os cancelamentos e os webhooks existentes continuam disponíveis.
+    if (!env.COBRANCA_ATIVA) {
+      throw new RecusaDeRegra('A contratação de planos pagos está desabilitada no momento.')
+    }
+
     /*
      * A ordem importa: o gateway primeiro, o banco depois.
      *
