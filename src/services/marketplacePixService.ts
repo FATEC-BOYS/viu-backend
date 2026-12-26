@@ -45,12 +45,12 @@ async function chamarMp(path: string, token: string, options?: { body?: unknown;
 async function tokenDoVendedor(designerId: string, vendedorEsperado?: string) {
   await renovarMarketplaceSeNecessario(designerId)
   const vinculo = await prisma.mercadoPagoVinculo.findUnique({ where: { usuarioId: designerId } })
-  if (!vinculo || vinculo.modoTeste || vinculo.expiraEm <= new Date() ||
+  if (!vinculo || vinculo.modoTeste || vinculo.requerReconexao || vinculo.expiraEm <= new Date() ||
       (vendedorEsperado && vinculo.mpUserId !== vendedorEsperado) || !ID_MP.test(vinculo.mpUserId)) throw recusar()
   return { id: vinculo.mpUserId, token: decifrarCredencial(vinculo.accessTokenCifrado, `access:${designerId}:${vinculo.mpUserId}`) }
 }
 
-export function pagamentoMarketplaceConfere(p: Resposta, tentativa: {
+function identidadePagamentoConfere(p: Resposta, tentativa: {
   id: string; vendedorMpId: string; valor: number; taxaPlataforma: number; mpPaymentId?: string | null
 }) {
   const id = String(p.id ?? '')
@@ -59,9 +59,39 @@ export function pagamentoMarketplaceConfere(p: Resposta, tentativa: {
     p.live_mode === true && p.payment_method_id === 'pix' &&
     String(p.collector_id) === tentativa.vendedorMpId && p.currency_id === 'BRL' &&
     Number.isSafeInteger(centavos) && centavos === tentativa.valor &&
-    (p.application_fee == null || (typeof p.application_fee === 'number' &&
-      Math.round(p.application_fee * 100) === tentativa.taxaPlataforma)) &&
     p.external_reference === PREFIXO + tentativa.id
+}
+
+// O MP pode informar a comissão no campo direto ou em fee_details. Só uma
+// confirmação com a taxa esperada autoriza marcar um pagamento como aprovado.
+function taxaMarketplaceConfere(p: Resposta, esperada: number) {
+  const valores: unknown[] = []
+  if (p.application_fee != null) valores.push(p.application_fee)
+  let detalhesAplicacao = 0
+  if (Array.isArray(p.fee_details)) {
+    for (const item of p.fee_details) {
+      if (item && typeof item === 'object' && item.type === 'application_fee') {
+        detalhesAplicacao++
+        valores.push(item.amount)
+      }
+    }
+  }
+  if (detalhesAplicacao > 1) return false
+  const exige = p.status === 'approved'
+  if (!valores.length) return !exige || esperada === 0
+  return valores.every(valor => {
+    if (typeof valor !== 'number' && !(typeof valor === 'string' && /^\d+(\.\d{1,2})?$/.test(valor))) return false
+    const numero = Number(valor)
+    const centavos = Math.round(numero * 100)
+    return Number.isFinite(numero) && Number.isSafeInteger(centavos) && Math.abs(numero * 100 - centavos) < 0.000001 && numero >= 0 &&
+      (centavos === esperada || (!exige && centavos === 0))
+  })
+}
+
+export function pagamentoMarketplaceConfere(p: Resposta, tentativa: {
+  id: string; vendedorMpId: string; valor: number; taxaPlataforma: number; mpPaymentId?: string | null
+}) {
+  return identidadePagamentoConfere(p, tentativa) && taxaMarketplaceConfere(p, tentativa.taxaPlataforma)
 }
 
 // O manifesto usa o data.id da URL. Nunca confie no corpo para confirmar uma venda.
@@ -85,15 +115,19 @@ export async function aplicarPagamentoMarketplace(p: Resposta) {
   const id = ref.slice(PREFIXO.length)
   if (!UUID.test(id)) return 'ignorado'
   const inicial = await prisma.marketplacePix.findUnique({ where: { id } })
-  if (!inicial || !pagamentoMarketplaceConfere(p, inicial)) return 'ignorado'
+  if (!inicial || !identidadePagamentoConfere(p, inicial)) return 'ignorado'
   return prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT "id" FROM "faturas" WHERE "id" = ${inicial.faturaId} FOR UPDATE`
     const atual = await tx.marketplacePix.findUnique({ where: { id } })
     const fatura = await tx.fatura.findUnique({ where: { id: inicial.faturaId } })
     if (!atual || !fatura || !fatura.recebimentoDireto || fatura.valor !== atual.valor ||
-        fatura.taxaPlataforma !== atual.taxaPlataforma || !pagamentoMarketplaceConfere(p, atual)) return 'ignorado'
+        fatura.taxaPlataforma !== atual.taxaPlataforma || !identidadePagamentoConfere(p, atual)) return 'ignorado'
     if (atual.status === 'ESTORNADO') return 'duplicado'
     const paymentId = String(p.id)
+    if (!taxaMarketplaceConfere(p, atual.taxaPlataforma)) {
+      await tx.marketplacePix.update({ where: { id }, data: { status: 'REVISAR', mpPaymentId: paymentId } })
+      return 'revisar'
+    }
     const devolvido = typeof p.transaction_amount_refunded === 'number'
       ? Math.round(p.transaction_amount_refunded * 100) : 0
     if (p.status === 'refunded' && devolvido >= atual.valor && fatura.status === 'PAGA') {
@@ -171,7 +205,8 @@ export async function criarPixMarketplace(faturaId: string, usuarioId: string, c
   try {
     const nome = f.cliente.nome.trim().split(/\s+/)
     const p = await chamarMp('/v1/payments', vendedor.token, { chave: id, body: {
-      transaction_amount: f.valor / 100, application_fee: f.taxaPlataforma / 100,
+      transaction_amount: f.valor / 100,
+      ...(f.taxaPlataforma > 0 ? { application_fee: f.taxaPlataforma / 100 } : {}),
       description: 'Projeto VIU', payment_method_id: 'pix',
       external_reference: PREFIXO + id,
       notification_url: new URL('/marketplace/mercado-pago/pix/webhook', env.API_PUBLIC_URL!).toString(),
@@ -179,7 +214,7 @@ export async function criarPixMarketplace(faturaId: string, usuarioId: string, c
       payer: { email: f.cliente.email, first_name: nome[0], last_name: nome.slice(1).join(' ') || 'Cliente',
         identification: { type: 'CPF', number: cpf } },
     } })
-    if (!pagamentoMarketplaceConfere(p, reserva.criado!)) throw new Error('Resposta incompatível.')
+    if (!identidadePagamentoConfere(p, reserva.criado!)) throw new Error('Resposta incompatível.')
     const resultado = await aplicarPagamentoMarketplace(p)
     if (resultado === 'ignorado' || resultado === 'revisar') throw new Error('Pagamento não conciliado.')
     const dados = (p.point_of_interaction as { transaction_data?: { qr_code?: unknown; qr_code_base64?: unknown } } | undefined)?.transaction_data
@@ -209,8 +244,14 @@ export async function reconciliarPixMarketplace(paymentId: string, vendedorId: s
   }
   const vendedor = await tokenDoVendedor(vinculo.usuarioId, vendedorId)
   const p = await chamarMp('/v1/payments/' + paymentId, vendedor.token)
-  if (String(p.id) !== paymentId || String(p.collector_id) !== vendedorId) return 'ignorado'
-  return aplicarPagamentoMarketplace(p)
+  if (String(p.id) !== paymentId || String(p.collector_id) !== vendedorId) {
+    throw new Error('Pagamento Mercado Pago incompatível com o vendedor.')
+  }
+  const resultado = await aplicarPagamentoMarketplace(p)
+  if (resultado === 'ignorado' && typeof p.external_reference === 'string' && p.external_reference.startsWith(PREFIXO)) {
+    throw new Error('Pagamento marketplace conhecido com dados divergentes.')
+  }
+  return resultado
 }
 
 export async function estornarPixMarketplace(faturaId: string) {
@@ -222,6 +263,15 @@ export async function estornarPixMarketplace(faturaId: string) {
   const vendedor = await tokenDoVendedor(tentativa.fatura.designerId, tentativa.vendedorMpId)
   const id = tentativa.mpPaymentId
   if (!ID_MP.test(id)) throw recusar()
+  // Confirme a identidade antes de mover dinheiro, mesmo se o ID local estiver incorreto.
+  const anterior = await chamarMp('/v1/payments/' + id, vendedor.token)
+  if (!pagamentoMarketplaceConfere(anterior, tentativa)) throw recusar()
+  if (anterior.status === 'refunded') {
+    const resultado = await aplicarPagamentoMarketplace(anterior)
+    if (resultado === 'estornado' || resultado === 'duplicado') return resultado === 'estornado'
+    throw new RecusaDeRegra('Estorno em processamento. Aguarde a confirmação do Mercado Pago.')
+  }
+  if (anterior.status !== 'approved') throw recusar()
   // A mesma chave é reutilizada após uma resposta incerta.
   await chamarMp('/v1/payments/' + id + '/refunds', vendedor.token, { chave: tentativa.chaveEstorno, body: {} })
   const p = await chamarMp('/v1/payments/' + id, vendedor.token)

@@ -33,7 +33,7 @@ const tentativa = { id, faturaId: fatura.id, vendedorMpId: '123', valor: 10000, 
   chaveEstorno: '22222222-2222-4222-8222-222222222222', status: 'CRIANDO', mpPaymentId: null,
   qrCode: null, qrCodeText: null, expiraEm: new Date(Date.now() + 3600000), fatura }
 const payment = { id: 789, live_mode: true, payment_method_id: 'pix', collector_id: 123,
-  currency_id: 'BRL', transaction_amount: 100, external_reference: 'viu:marketplace:pix:' + id,
+  currency_id: 'BRL', transaction_amount: 100, application_fee: 10, external_reference: 'viu:marketplace:pix:' + id,
   status: 'approved', transaction_amount_refunded: 0 }
 const resposta = (v: unknown) => new Response(JSON.stringify(v))
 const fetchMock = vi.fn()
@@ -117,6 +117,19 @@ describe('Pix marketplace', () => {
     'recusa resposta incompatível %j', alteracao => {
       expect(pagamentoMarketplaceConfere({ ...payment, ...alteracao }, tentativa)).toBe(false)
     })
+  it('exige confirmação da comissão na aprovação e aceita fee_details do provedor', () => {
+    expect(pagamentoMarketplaceConfere({ ...payment, application_fee: undefined }, tentativa)).toBe(false)
+    expect(pagamentoMarketplaceConfere({ ...payment, application_fee: undefined,
+      fee_details: [{ type: 'application_fee', amount: 10 }] }, tentativa)).toBe(true)
+    expect(pagamentoMarketplaceConfere({ ...payment,
+      fee_details: [{ type: 'application_fee', amount: 9 }] }, tentativa)).toBe(false)
+    expect(pagamentoMarketplaceConfere({ ...payment, status: 'pending', application_fee: undefined }, tentativa)).toBe(true)
+  })
+  it('envia para revisão a aprovação sem comissão confirmada', async () => {
+    expect(await aplicarPagamentoMarketplace({ ...payment, application_fee: undefined })).toBe('revisar')
+    expect(db.marketplacePix.update).toHaveBeenCalledWith({ where: { id }, data: { status: 'REVISAR', mpPaymentId: '789' } })
+    expect(db.fatura.update).not.toHaveBeenCalled()
+  })
   it('confirma uma vez sem criar saldo sacável e não regride com evento atrasado', async () => {
     expect(await aplicarPagamentoMarketplace(payment)).toBe('aprovado')
     expect(db.fatura.update).toHaveBeenCalledWith({ where: { id: fatura.id }, data: { status: 'PAGA', dataPagamento: expect.any(Date) } })
@@ -129,18 +142,25 @@ describe('Pix marketplace', () => {
   it('estorna pelo vendedor e só confirma após o reembolso integral', async () => {
     db.marketplacePix.findUnique.mockResolvedValue({ ...tentativa, status: 'APROVADO', mpPaymentId: '789' })
     db.fatura.findUnique.mockResolvedValue({ ...fatura, status: 'PAGA' })
-    fetchMock.mockResolvedValueOnce(resposta({ id: 'refund' }))
+    fetchMock.mockResolvedValueOnce(resposta(payment)).mockResolvedValueOnce(resposta({ id: 'refund' }))
       .mockResolvedValueOnce(resposta({ ...payment, status: 'refunded', transaction_amount_refunded: 100 }))
     expect(await estornarPixMarketplace(fatura.id)).toBe(true)
-    expect(fetchMock.mock.calls[0]![1].headers['X-Idempotency-Key']).toBe(tentativa.chaveEstorno)
+    expect(fetchMock.mock.calls[1]![1].headers['X-Idempotency-Key']).toBe(tentativa.chaveEstorno)
     expect(db.fatura.update).toHaveBeenCalledWith({ where: { id: fatura.id }, data: { status: 'ESTORNADA' } })
     expect(db.ledgerEntry.create).not.toHaveBeenCalled()
   })
   it('não marca estorno quando o provedor ainda mostra pagamento aprovado', async () => {
     db.marketplacePix.findUnique.mockResolvedValue({ ...tentativa, status: 'APROVADO', mpPaymentId: '789' })
-    fetchMock.mockResolvedValueOnce(resposta({ id: 'refund' })).mockResolvedValueOnce(resposta(payment))
+    fetchMock.mockResolvedValueOnce(resposta(payment)).mockResolvedValueOnce(resposta({ id: 'refund' })).mockResolvedValueOnce(resposta(payment))
     await expect(estornarPixMarketplace(fatura.id)).rejects.toThrow('processamento')
     expect(db.fatura.update).not.toHaveBeenCalled()
+  })
+  it('não estorna um pagamento cuja identidade diverge no provedor', async () => {
+    db.marketplacePix.findUnique.mockResolvedValue({ ...tentativa, status: 'APROVADO', mpPaymentId: '789' })
+    fetchMock.mockResolvedValueOnce(resposta({ ...payment, collector_id: 999 }))
+    await expect(estornarPixMarketplace(fatura.id)).rejects.toThrow()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0]![1].method).toBe('GET')
   })
   it('solicita nova entrega se um pagamento conhecido perdeu o vínculo', async () => {
     db.mercadoPagoVinculo.findUnique.mockResolvedValue(null)

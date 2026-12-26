@@ -199,7 +199,7 @@ export class FaturaService {
     const recebimentoDireto = pixMarketplaceAtivo()
     if (recebimentoDireto) {
       const vinculo = await prisma.mercadoPagoVinculo.findUnique({ where: { usuarioId: projeto.designerId } })
-      if (!vinculo || vinculo.modoTeste || vinculo.expiraEm <= new Date() || taxaValor >= projeto.orcamento) {
+      if (!vinculo || vinculo.modoTeste || vinculo.requerReconexao || vinculo.expiraEm <= new Date() || taxaValor >= projeto.orcamento) {
         throw new RecusaDeRegra('O designer precisa conectar uma conta Mercado Pago válida antes de gerar esta fatura.')
       }
     }
@@ -278,6 +278,11 @@ export class FaturaService {
     if (fatura.status !== 'PENDENTE') throw new Error('Esta fatura não está mais aguardando pagamento.')
     if (!env.COBRANCA_ATIVA) throw new RecusaDeRegra('A cobrança está desabilitada.')
     if (fatura.recebimentoDireto) return criarPixMarketplace(faturaId, usuarioId, cpf)
+    // Faturas anteriores à ativação não têm o recebimento direto congelado.
+    // Não gere nem reexiba um QR pelo fluxo antigo quando o split estiver ativo.
+    if (pixMarketplaceAtivo()) {
+      throw new RecusaDeRegra('Esta fatura é anterior ao recebimento direto. Consulte o suporte antes de pagar.')
+    }
 
     const aprovado = fatura.pagamentos.find((p) => p.status === 'APROVADO')
     if (aprovado) {
