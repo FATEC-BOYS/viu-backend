@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { authenticate } from '../middleware/authMiddleware.js'
 import { env } from '../config/env.js'
 import { iniciarMarketplace, concluirMarketplace, statusMarketplace, desvincularMarketplace } from '../services/mercadoPagoMarketplaceService.js'
+import { pixMarketplaceAtivo } from '../services/marketplacePixService.js'
 import { RecusaDeRegra } from '../utils/recusaDeRegra.js'
 import { diagnosticoOAuthMarketplace } from '../utils/oauthLog.js'
 
@@ -22,13 +23,17 @@ function destino(status: 'conectado' | 'cancelado' | 'erro') {
   return url.toString()
 }
 
+function comDisponibilidadePix<T extends { disponivel: boolean }>(status: T) {
+  return { ...status, pixDisponivel: status.disponivel && pixMarketplaceAtivo() }
+}
+
 export async function mercadoPagoMarketplaceRoutes(app: FastifyInstance) {
   const base = '/marketplace/mercado-pago'
   app.get(`${base}/status`, { preHandler: authenticate }, async (request, reply) => {
     const id = designerProprio(request, reply)
     if (!id) return
     reply.header('Cache-Control', 'no-store')
-    return { success: true, data: await statusMarketplace(id) }
+    return { success: true, data: comDisponibilidadePix(await statusMarketplace(id)) }
   })
 
   app.post(`${base}/conectar`, {
@@ -56,7 +61,7 @@ export async function mercadoPagoMarketplaceRoutes(app: FastifyInstance) {
     if (!id) return
     reply.header('Cache-Control', 'no-store')
     try {
-      return { success: true, data: await desvincularMarketplace(id) }
+      return { success: true, data: comDisponibilidadePix(await desvincularMarketplace(id)) }
     } catch (erro) {
       if (erro instanceof RecusaDeRegra) return reply.status(409).send({ success: false, message: erro.message })
       request.log.error('Falha ao desvincular Mercado Pago')
