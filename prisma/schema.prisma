@@ -56,6 +56,10 @@ model Usuario {
   recusaCadastroToken     String?   @unique
   recusaCadastroExpiraEm  DateTime?
 
+  /// Quando o tour de boas-vindas deixou de aparecer sozinho: a pessoa viu ou
+  /// pulou, ou a conta já existia quando ele nasceu. Null = ainda vai estrear.
+  tourDispensadoEm DateTime?
+
   criadoEm     DateTime @default(now())
   atualizadoEm DateTime @default(now()) @updatedAt
 

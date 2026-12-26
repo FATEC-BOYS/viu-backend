@@ -304,6 +304,17 @@ export async function getCurrentUser(request: FastifyRequest, reply: FastifyRepl
   }
 }
 
+/** A conta é a da sessão, nunca uma do pedido. */
+export async function dispensarTour(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  try {
+    await usuarioService.dispensarTour((request as any).usuario.id)
+    reply.send({ data: null, success: true })
+  } catch (erro) {
+    request.log.error({ err: erro }, 'Erro ao dispensar o tour')
+    reply.status(500).send({ message: 'Não foi possível salvar agora.', success: false })
+  }
+}
+
 export async function uploadAvatar(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   try {
     const usuario = (request as any).usuario
