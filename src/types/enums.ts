@@ -167,6 +167,7 @@ export const TipoNotificacao = {
   ASSINATURA_CANCELADA: 'ASSINATURA_CANCELADA',
   ASSINATURA_PAUSADA: 'ASSINATURA_PAUSADA',
   CONVITE_RECUSADO: 'CONVITE_RECUSADO',
+  CONVITE_DESIGNER_ACEITO: 'CONVITE_DESIGNER_ACEITO',
   DISPUTA_ABERTA: 'DISPUTA_ABERTA',
   DISPUTA_RESOLVIDA: 'DISPUTA_RESOLVIDA',
   // Os dois primeiros vão para os admins; os dois últimos, para quem pediu ajuda.
@@ -201,6 +202,7 @@ export const ROTULO_NOTIFICACAO: Record<TipoNotificacao, string> = {
   ASSINATURA_CANCELADA: 'Assinatura cancelada',
   ASSINATURA_PAUSADA: 'Assinatura pausada',
   CONVITE_RECUSADO: 'Convite recusado',
+  CONVITE_DESIGNER_ACEITO: 'Convite aceito',
   DISPUTA_ABERTA: 'Disputa aberta',
   DISPUTA_RESOLVIDA: 'Disputa resolvida',
   CHAMADO_ABERTO: 'Novo chamado',

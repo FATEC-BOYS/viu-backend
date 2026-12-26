@@ -120,6 +120,8 @@ model Usuario {
 
   vinculosComoDesigner VinculoCliente[] @relation("VinculosComoDesigner")
   vinculosComoCliente  VinculoCliente[] @relation("VinculosComoCliente")
+  convitesDesigner       ConviteDesigner[] @relation("ConviteDesignerCliente")
+  convitesDesignerUsados ConviteDesigner[] @relation("ConviteDesignerUsadoPor")
 
   @@index([email])
   @@index([tipo])
@@ -1273,4 +1275,25 @@ model MarketplaceCheckoutTeste {
   atualizadoEm  DateTime @updatedAt
 
   @@map("marketplace_checkouts_teste")
+}
+
+/// Link com que um cliente chama o designer dele para o VIU. Vale para uma conta.
+model ConviteDesigner {
+  id        String @id @default(dbgenerated("('c'::text || encode(gen_random_bytes(12), 'hex'::text))"))
+  /// SHA-256 do token; o token cru nunca é gravado.
+  tokenHash String @unique
+
+  clienteId String
+  cliente   Usuario @relation("ConviteDesignerCliente", fields: [clienteId], references: [id], onDelete: Cascade)
+
+  expiraEm   DateTime
+  usadoEm    DateTime?
+  usadoPorId String?
+  usadoPor   Usuario?  @relation("ConviteDesignerUsadoPor", fields: [usadoPorId], references: [id], onDelete: SetNull)
+
+  criadoEm DateTime @default(now())
+
+  @@index([clienteId])
+  @@index([usadoPorId])
+  @@map("convites_designer")
 }
