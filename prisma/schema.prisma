@@ -57,7 +57,7 @@ model Usuario {
   recusaCadastroExpiraEm  DateTime?
 
   /// Quando o tour de boas-vindas deixou de aparecer sozinho: a pessoa viu ou
-  /// pulou, ou a conta já existia quando ele nasceu. Null = ainda vai estrear.
+  /// pulou, ou já tinha projeto quando ele nasceu. Null = ainda vai estrear.
   tourDispensadoEm DateTime?
 
   criadoEm     DateTime @default(now())
