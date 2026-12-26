@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs'
 import prisma from '../database/client.js'
 import { env } from '../config/env.js'
 import { Resend } from 'resend'
-import { escapeHtml } from '../utils/html.js'
+import { renderEmailViu } from '../utils/emailViu.js'
 import { buscarUsuarioPorEmail } from './usuarioService.js'
 
 const RESET_TOKEN_TTL_MS = 60 * 60 * 1000 // 1 hour
@@ -53,7 +53,17 @@ export class PasswordResetService {
       from: env.EMAIL_FROM,
       to: usuario.email,
       subject: 'Redefinição de senha — VIU',
-      html: buildResetEmailHtml(usuario.nome, resetUrl),
+      ...renderEmailViu({
+        categoria: 'Conta',
+        titulo: 'Redefina sua senha',
+        preheader: 'Recebemos uma solicitação de redefinição de senha no VIU.',
+        saudacao: `Olá, ${usuario.nome}!`,
+        blocos: [
+          { tipo: 'texto', texto: 'Recebemos uma solicitação para redefinir a senha da sua conta VIU.' },
+          { tipo: 'acao', rotulo: 'Redefinir senha', url: resetUrl },
+          { tipo: 'texto', texto: 'Este link expira em 1 hora. Se você não solicitou a alteração, ignore este e-mail. Sua senha permanece a mesma.' },
+        ],
+      }),
     })
   }
 
@@ -95,27 +105,3 @@ export class PasswordResetService {
   }
 }
 
-function buildResetEmailHtml(nome: string, resetUrl: string): string {
-  return `
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="font-family:sans-serif;background:#f9f9f9;margin:0;padding:40px 0">
-  <div style="max-width:480px;margin:0 auto;background:#fff;border-radius:8px;padding:40px;box-shadow:0 2px 8px rgba(0,0,0,.08)">
-    <h2 style="margin-top:0;color:#111">Redefinição de senha</h2>
-    <p>Olá, <strong>${escapeHtml(nome)}</strong>.</p>
-    <p>Recebemos uma solicitação para redefinir a senha da sua conta VIU. Clique no botão abaixo para criar uma nova senha:</p>
-    <p style="text-align:center;margin:32px 0">
-      <a href="${resetUrl}" style="background:#000;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;display:inline-block">
-        Redefinir senha
-      </a>
-    </p>
-    <p style="font-size:13px;color:#666">
-      Este link expira em <strong>1 hora</strong>. Se você não solicitou a redefinição, ignore este email — sua senha permanece a mesma.
-    </p>
-    <hr style="border:none;border-top:1px solid #eee;margin:24px 0">
-    <p style="font-size:12px;color:#999;margin:0">VIU — Plataforma de colaboração criativa</p>
-  </div>
-</body>
-</html>`
-}

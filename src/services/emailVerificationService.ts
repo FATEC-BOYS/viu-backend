@@ -3,7 +3,8 @@ import { Resend } from 'resend'
 import { prisma } from '../database/client.js'
 import { env } from '../config/env.js'
 import { criarTokenDeRecusa } from './recusaCadastroService.js'
-import { escapeHtml, semQuebraDeLinha } from '../utils/html.js'
+import { semQuebraDeLinha } from '../utils/html.js'
+import { renderEmailViu } from '../utils/emailViu.js'
 import { buscarUsuarioPorEmail } from './usuarioService.js'
 
 const resend = env.RESEND_API_KEY ? new Resend(env.RESEND_API_KEY) : null
@@ -33,12 +34,17 @@ export async function sendVerificationEmail(usuarioId: string, email: string): P
     from: env.EMAIL_FROM,
     to: email,
     subject: 'Confirme seu e-mail — VIU',
-    html: `
-      <p>Olá,</p>
-      <p>Confirme seu endereço de e-mail clicando no link abaixo. O link é válido por 24 horas.</p>
-      <p><a href="${link}">Confirmar e-mail</a></p>
-      <p>Se você não criou uma conta no VIU, ignore este e-mail.</p>
-    `,
+    ...renderEmailViu({
+      categoria: 'Conta',
+      titulo: 'Confirme seu e-mail',
+      preheader: 'Seu link de confirmação do VIU está aqui.',
+      saudacao: 'Olá!',
+      blocos: [
+        { tipo: 'texto', texto: 'Confirme seu endereço de e-mail para continuar no VIU.' },
+        { tipo: 'acao', rotulo: 'Confirmar e-mail', url: link },
+        { tipo: 'texto', texto: 'O link é válido por 24 horas. Se você não criou uma conta no VIU, ignore este e-mail.' },
+      ],
+    }),
   })
 }
 
@@ -98,20 +104,20 @@ export async function sendAvisoDeContaCriadaPorTerceiro(
     from: env.EMAIL_FROM,
     to: email,
     subject: `${semQuebraDeLinha(quemAdicionou.nome)} cadastrou você no VIU`,
-    html: `
-      <p>Olá,</p>
-      <p>
-        <strong>${escapeHtml(quemAdicionou.nome)}</strong> (${escapeHtml(quemAdicionou.email)}) cadastrou você
-        como cliente no VIU — a ferramenta onde ele envia as artes para você aprovar.
-      </p>
-      <p>Você ainda não tem senha. Para acessar:</p>
-      <p><a href="${link}">Confirmar meu e-mail</a> e depois <a href="${definirSenha}">definir minha senha</a>.</p>
-      <p>
-        Não conhece ${escapeHtml(quemAdicionou.nome)} ou não quer essa conta?
-        <a href="${naoFuiEu}">Não fui eu — remover meus dados</a>.
-        O link vale por 7 dias.
-      </p>
-    `,
+    ...renderEmailViu({
+      categoria: 'Conta',
+      titulo: 'Você foi adicionado ao VIU',
+      preheader: 'Confira quem cadastrou você e como acessar sua conta.',
+      saudacao: 'Olá!',
+      blocos: [
+        { tipo: 'texto', texto: `${quemAdicionou.nome} (${quemAdicionou.email}) cadastrou você como cliente no VIU para compartilhar artes para aprovação.` },
+        { tipo: 'texto', texto: 'Você ainda não tem senha. Primeiro confirme seu e-mail e depois defina sua senha.' },
+        { tipo: 'acao', rotulo: 'Confirmar meu e-mail', url: link },
+        { tipo: 'acao', rotulo: 'Definir minha senha', url: definirSenha, secundaria: true },
+        { tipo: 'texto', texto: `Não conhece ${quemAdicionou.nome} ou não quer essa conta? Você pode solicitar a remoção dos seus dados pelo link abaixo, válido por 7 dias.` },
+        { tipo: 'acao', rotulo: 'Não fui eu — remover meus dados', url: naoFuiEu, secundaria: true },
+      ],
+    }),
   })
 }
 
