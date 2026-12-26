@@ -2,6 +2,8 @@ import { randomBytes, createHash } from 'crypto'
 import prisma from '../database/client.js'
 import { Resend } from 'resend'
 import { env } from '../config/env.js'
+import { renderEmailViu } from '../utils/emailViu.js'
+import { semQuebraDeLinha } from '../utils/html.js'
 
 const resend = env.RESEND_API_KEY ? new Resend(env.RESEND_API_KEY) : null
 
@@ -28,18 +30,18 @@ async function sendEquipeConviteEmail(
   await resend.emails.send({
     from: env.EMAIL_FROM,
     to: email,
-    subject: `${nomeConvidadoPor} convidou você para a equipe "${nomeEquipe}"`,
-    html: `
-      <p>Olá,</p>
-      <p><strong>${nomeConvidadoPor}</strong> convidou você para participar da equipe <strong>"${nomeEquipe}"</strong> como <strong>${papel}</strong>.</p>
-      <p>
-        <a href="${link}" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none">
-          Ver convite
-        </a>
-      </p>
-      <p>Este convite expira em 7 dias.</p>
-      <p>Se você não esperava este convite, pode ignorar este e-mail.</p>
-    `,
+    subject: semQuebraDeLinha(`${nomeConvidadoPor} convidou você para a equipe "${nomeEquipe}"`),
+    ...renderEmailViu({
+      categoria: 'Convite',
+      titulo: 'Convite para sua equipe',
+      preheader: `Convite para a equipe ${nomeEquipe} no VIU.`,
+      saudacao: 'Olá!',
+      blocos: [
+        { tipo: 'texto', texto: `${nomeConvidadoPor} convidou você para participar da equipe "${nomeEquipe}" como ${papel}.` },
+        { tipo: 'acao', rotulo: 'Ver convite', url: link },
+        { tipo: 'texto', texto: 'Este convite expira em 7 dias. Se você não esperava este convite, pode ignorar este e-mail.' },
+      ],
+    }),
   })
 }
 

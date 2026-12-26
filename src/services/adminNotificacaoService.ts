@@ -1,7 +1,7 @@
 import { Resend } from 'resend'
 import prisma from '../database/client.js'
 import { env } from '../config/env.js'
-import { escapeHtml } from '../utils/html.js'
+import { renderEmailViu } from '../utils/emailViu.js'
 
 /**
  * Aviso para a ADM quando alguém se cadastra.
@@ -61,7 +61,21 @@ export async function notificarAdminNovoCadastro(usuario: NovoCadastro): Promise
     from: env.EMAIL_FROM,
     to: destino,
     subject: 'Novo cadastro no VIU ♡',
-    html: buildNovoCadastroHtml({ ...usuario, perfil, quando, total }),
+    ...renderEmailViu({
+      categoria: 'Notificação',
+      titulo: 'Novo cadastro no VIU',
+      preheader: 'Uma nova conta foi criada no VIU.',
+      blocos: [
+        { tipo: 'texto', texto: 'Alguém acabou de criar uma conta.' },
+        { tipo: 'detalhes', itens: [
+          { rotulo: 'Nome', valor: usuario.nome },
+          { rotulo: 'E-mail', valor: usuario.email },
+          { rotulo: 'Perfil', valor: perfil },
+          { rotulo: 'Quando', valor: `${quando} (America/Sao_Paulo)` },
+          ...(total !== null ? [{ rotulo: 'Total de contas', valor: String(total) }] : []),
+        ] },
+      ],
+    }),
     text: buildNovoCadastroTexto({ ...usuario, perfil, quando, total }),
   })
 
@@ -109,7 +123,19 @@ export async function notificarAdminNovoChamado(chamado: NovoChamado): Promise<v
     from: env.EMAIL_FROM,
     to: destino,
     subject: 'Novo chamado no VIU ♡',
-    html: buildNovoChamadoHtml({ ...chamado, perfil, link }),
+    ...renderEmailViu({
+      categoria: 'Notificação',
+      titulo: 'Alguém pediu ajuda no VIU',
+      preheader: 'Um novo chamado está aguardando atendimento.',
+      blocos: [
+        { tipo: 'detalhes', itens: [
+          { rotulo: 'Assunto', valor: chamado.assunto },
+          { rotulo: 'Pessoa', valor: chamado.nome },
+          { rotulo: 'Perfil', valor: perfil },
+        ] },
+        { tipo: 'acao', rotulo: 'Abrir o chamado', url: link },
+      ],
+    }),
     text: [
       'Novo chamado no VIU ♡',
       '',
@@ -122,23 +148,6 @@ export async function notificarAdminNovoChamado(chamado: NovoChamado): Promise<v
 
   // O SDK devolve `{ error }` em vez de lançar — ver o aviso de novo cadastro.
   if (error) throw new Error(`Resend recusou o aviso de novo chamado: ${error.message}`)
-}
-
-function buildNovoChamadoHtml(dados: NovoChamado & { perfil: string; link: string }): string {
-  return `
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="font-family:'Nunito',system-ui,sans-serif;background:#f3efff;margin:0;padding:40px 16px">
-  <div style="max-width:480px;margin:0 auto;background:#fffafc;border:2px dashed #e3b8d8;border-radius:26px;padding:36px;box-shadow:0 4px 0 #ecd9f5">
-    <p style="margin:0 0 4px;font-size:22px">♡</p>
-    <h2 style="margin:0 0 8px;color:#3d2c54;font-size:22px">Alguém pediu ajuda no VIU</h2>
-    <p style="margin:0 0 4px;color:#3d2c54;font-size:16px"><strong>${escapeHtml(dados.assunto)}</strong></p>
-    <p style="margin:0 0 24px;color:#6b5b8f;font-size:14px">${escapeHtml(dados.nome)} · ${escapeHtml(dados.perfil)}</p>
-    <a href="${escapeHtml(dados.link)}" style="display:inline-block;background:#c23d7d;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 22px;border-radius:999px">Abrir o chamado</a>
-  </div>
-</body>
-</html>`
 }
 
 interface DadosDoAviso extends NovoCadastro {
@@ -159,34 +168,4 @@ function buildNovoCadastroTexto(dados: DadosDoAviso): string {
   if (dados.total !== null) linhas.push(`Total de contas: ${dados.total}`)
   linhas.push('', '— Winkie e Abigail, as mascotes de plantão')
   return linhas.join('\n')
-}
-
-function buildNovoCadastroHtml(dados: DadosDoAviso): string {
-  const linha = (rotulo: string, valor: string) => `
-        <tr>
-          <td style="padding:6px 12px 6px 0;color:#8a7ca8;font-size:13px;white-space:nowrap">${rotulo}</td>
-          <td style="padding:6px 0;color:#3d2c54;font-size:14px"><strong>${escapeHtml(valor)}</strong></td>
-        </tr>`
-
-  return `
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="font-family:'Nunito',system-ui,sans-serif;background:#f3efff;margin:0;padding:40px 16px">
-  <div style="max-width:480px;margin:0 auto;background:#fffafc;border:2px dashed #e3b8d8;border-radius:26px;padding:36px;box-shadow:0 4px 0 #ecd9f5">
-    <p style="margin:0 0 4px;font-size:22px">♡</p>
-    <h2 style="margin:0 0 8px;color:#3d2c54;font-size:22px">Novo cadastro no VIU</h2>
-    <p style="margin:0 0 20px;color:#6b5b8f;font-size:14px">Alguém acabou de criar uma conta. Viu?</p>
-    <table style="border-collapse:collapse">
-      ${linha('Nome', dados.nome)}
-      ${linha('E-mail', dados.email)}
-      ${linha('Perfil', dados.perfil)}
-      ${linha('Quando', `${dados.quando} (America/Sao_Paulo)`)}
-      ${dados.total !== null ? linha('Total de contas', String(dados.total)) : ''}
-    </table>
-    <hr style="border:none;border-top:2px dashed #f0d9ec;margin:24px 0">
-    <p style="font-size:12px;color:#a08bb8;margin:0">Winkie no claro, Abigail no escuro — as mascotes de plantão</p>
-  </div>
-</body>
-</html>`
 }

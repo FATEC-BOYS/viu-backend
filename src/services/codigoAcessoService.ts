@@ -2,7 +2,8 @@ import { createHmac, randomInt, timingSafeEqual } from 'crypto'
 import { Resend } from 'resend'
 import prisma from '../database/client.js'
 import { env, getJWTSecret } from '../config/env.js'
-import { escapeHtml, semQuebraDeLinha } from '../utils/html.js'
+import { semQuebraDeLinha } from '../utils/html.js'
+import { renderEmailViu } from '../utils/emailViu.js'
 import { LinkService } from './linkService.js'
 import { UsuarioService } from './usuarioService.js'
 
@@ -113,13 +114,18 @@ async function enviarEmail(email: string, codigo: string, arteNome: string): Pro
     from: env.EMAIL_FROM,
     to: email,
     subject: `${codigo} é o seu código no VIU`,
-    html: `
-      <p>Oi!</p>
-      <p>Use este código para comentar e aprovar <strong>${escapeHtml(semQuebraDeLinha(arteNome))}</strong>:</p>
-      <p style="font-size:32px;font-weight:700;letter-spacing:8px;color:#5b4370">${codigo}</p>
-      <p>Ele vale por ${minutos} minutos. Não passe para ninguém: é com ele que a aprovação sai no seu nome.</p>
-      <p>Se não foi você que pediu, pode ignorar este e-mail.</p>
-    `,
+    ...renderEmailViu({
+      categoria: 'Acesso',
+      titulo: 'Seu código de acesso',
+      preheader: 'Use o código para comentar e aprovar no VIU.',
+      saudacao: 'Olá!',
+      blocos: [
+        { tipo: 'texto', texto: `Use este código para comentar e aprovar ${semQuebraDeLinha(arteNome)}.` },
+        { tipo: 'codigo', codigo },
+        { tipo: 'texto', texto: `Ele vale por ${minutos} minutos. Não passe para ninguém: é com ele que a aprovação sai no seu nome.` },
+        { tipo: 'texto', texto: 'Se não foi você que pediu, pode ignorar este e-mail.' },
+      ],
+    }),
   })
   // O SDK devolve a falha em vez de lançar. Sem isto a tela diria "enviamos".
   if (error) throw new Error(`Resend: ${error.message}`)
