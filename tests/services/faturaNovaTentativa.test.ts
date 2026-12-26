@@ -202,3 +202,21 @@ describe('Prazo do QR', () => {
     expect(data.expiraEm.toISOString()).toBe(enviado)
   })
 })
+
+it('não usa o fluxo antigo para uma fatura anterior quando o Pix marketplace está ativo', async () => {
+  const anterior = { ...env }
+  vi.stubEnv('RAILWAY_ENVIRONMENT_NAME', 'production')
+  try {
+    Object.assign(env, { NODE_ENV: 'production', COBRANCA_ATIVA: true,
+      MP_MARKETPLACE_OAUTH_ATIVO: true, MP_MARKETPLACE_OAUTH_PRODUCAO_ATIVO: true,
+      MP_MARKETPLACE_MODO_TESTE: false, MP_MARKETPLACE_CHECKOUT_TESTE_ATIVO: false,
+      MP_MARKETPLACE_PIX_ATIVO: true, MP_MARKETPLACE_PIX_WEBHOOK_SECRET: 'teste',
+      API_PUBLIC_URL: 'https://api.example.com' })
+    db.fatura.findUnique.mockResolvedValue(faturaPendente([]))
+    await expect(service.pagarFaturaComPix(FATURA, CLIENTE, '12345678909')).rejects.toThrow('anterior')
+    expect(mp.create).not.toHaveBeenCalled()
+  } finally {
+    Object.assign(env, anterior)
+    vi.unstubAllEnvs()
+  }
+})
