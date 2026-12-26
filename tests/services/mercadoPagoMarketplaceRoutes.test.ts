@@ -8,6 +8,9 @@ vi.mock('../../src/services/mercadoPagoMarketplaceService.js', () => ({
   concluirMarketplace: vi.fn(),
   desvincularMarketplace: vi.fn(),
 }))
+vi.mock('../../src/services/marketplacePixService.js', () => ({
+  pixMarketplaceAtivo: vi.fn(() => false),
+}))
 vi.mock('../../src/middleware/authMiddleware.js', () => ({
   authenticate: async (request: any, reply: any) => {
     const tipo = request.headers['x-test-tipo']
@@ -18,6 +21,7 @@ vi.mock('../../src/middleware/authMiddleware.js', () => ({
 
 import { mercadoPagoMarketplaceRoutes } from '../../src/routes/mercadoPagoMarketplace.js'
 import { statusMarketplace, iniciarMarketplace, concluirMarketplace, desvincularMarketplace } from '../../src/services/mercadoPagoMarketplaceService.js'
+import { pixMarketplaceAtivo } from '../../src/services/marketplacePixService.js'
 import { env } from '../../src/config/env.js'
 
 let app: FastifyInstance
@@ -26,6 +30,7 @@ const designer = { 'x-test-tipo': 'DESIGNER' }
 
 beforeEach(async () => {
   vi.clearAllMocks()
+  vi.mocked(pixMarketplaceAtivo).mockReturnValue(false)
   app = fastify()
   await app.register(mercadoPagoMarketplaceRoutes)
   await app.ready()
@@ -53,9 +58,19 @@ describe('rotas de vínculo Mercado Pago', () => {
     vi.mocked(statusMarketplace).mockResolvedValue({ disponivel: false, conectado: false })
     const res = await app.inject({ method: 'GET', url: base + '/status?usuarioId=outro', headers: designer })
     expect(res.statusCode).toBe(200)
-    expect(res.json().data).toEqual({ disponivel: false, conectado: false })
+    expect(res.json().data).toEqual({ disponivel: false, conectado: false, pixDisponivel: false })
     expect(statusMarketplace).toHaveBeenCalledWith('designer-teste')
     expect(res.headers['cache-control']).toBe('no-store')
+  })
+
+  it('informa a disponibilidade do Pix somente com OAuth disponível e split ativo', async () => {
+    vi.mocked(statusMarketplace).mockResolvedValue({ disponivel: true, conectado: true, modoTeste: false })
+    vi.mocked(pixMarketplaceAtivo).mockReturnValue(true)
+    const res = await app.inject({ method: 'GET', url: base + '/status', headers: designer })
+    expect(res.json().data.pixDisponivel).toBe(true)
+    vi.mocked(statusMarketplace).mockResolvedValue({ disponivel: false, conectado: false })
+    const desligado = await app.inject({ method: 'GET', url: base + '/status', headers: designer })
+    expect(desligado.json().data.pixDisponivel).toBe(false)
   })
 
   it('callback autorizado redireciona sem código e state', async () => {
