@@ -10,7 +10,8 @@ import {
   twoFactorLoginHandler,
 } from '../controllers/authController.js'
 import { validateBody } from '../middleware/validationMiddleware.js'
-import { COOKIE_REFRESH } from '../utils/authCookies.js'
+import { lerRefreshTokenDaRequisicao } from '../utils/authCookies.js'
+import { chavePrivada, chavePorIp } from '../utils/authRateKeys.js'
 import { criarJanelaDeslizante } from '../utils/limiteEmMemoria.js'
 import { origensPermitidas } from '../config/env.js'
 
@@ -36,7 +37,7 @@ import { origensPermitidas } from '../config/env.js'
  */
 const JANELA_REFRESH_MS = 15 * 60 * 1000
 const TETO_REFRESH_POR_IP = 120
-const janelaRefreshPorIp = criarJanelaDeslizante(JANELA_REFRESH_MS)
+const janelaRefreshPorIp = criarJanelaDeslizante(JANELA_REFRESH_MS, TETO_REFRESH_POR_IP + 1)
 
 /** Exposto para os testes poderem começar sem histórico. */
 export function limparTetoDeRefresh(): void {
@@ -105,21 +106,21 @@ export async function authRoutes(fastify: FastifyInstance) {
   )
 
   fastify.post('/auth/forgot-password', {
-    config: { rateLimit: { max: 5, timeWindow: '15 minutes' } },
+    config: { rateLimit: { max: 5, timeWindow: '15 minutes', keyGenerator: chavePorIp } },
     preHandler: [recusarOrigemEstranha, verificarCaptchaDaRecuperacao, validateBody(ForgotPasswordRequestSchema)],
   }, forgotPassword)
 
   fastify.post('/auth/reset-password', {
-    config: { rateLimit: { max: 5, timeWindow: '15 minutes' } },
+    config: { rateLimit: { max: 5, timeWindow: '15 minutes', keyGenerator: chavePorIp } },
     preHandler: [recusarOrigemEstranha, validateBody(ResetPasswordRequestSchema)],
   }, resetPassword)
 
   fastify.get('/auth/verify-email', {
-    config: { rateLimit: { max: 10, timeWindow: '15 minutes' } },
+    config: { rateLimit: { max: 10, timeWindow: '15 minutes', keyGenerator: chavePorIp } },
   }, verifyEmailHandler)
 
   fastify.post('/auth/resend-verification', {
-    config: { rateLimit: { max: 3, timeWindow: '15 minutes' } },
+    config: { rateLimit: { max: 3, timeWindow: '15 minutes', keyGenerator: chavePorIp } },
     preHandler: [recusarOrigemEstranha, validateBody(ResendVerificationSchema)],
   }, resendVerification)
 
@@ -145,18 +146,17 @@ export async function authRoutes(fastify: FastifyInstance) {
          * atrapalha quem está renovando de verdade — ela continua apertada
          * onde precisa estar, que é em cima de um mesmo token tentado à força.
          */
+        hook: 'preHandler',
         keyGenerator: (request: FastifyRequest) => {
-          const refresh = (request as { cookies?: Record<string, string> }).cookies?.[
-            COOKIE_REFRESH
-          ]
-          return refresh ? `refresh:${refresh}` : `ip:${request.ip}`
+          const refresh = lerRefreshTokenDaRequisicao(request)
+          return typeof refresh === 'string' && refresh ? chavePrivada('refresh', refresh) : chavePorIp(request)
         },
       },
     },
     preHandler: async (request, reply) => {
       await recusarOrigemEstranha(request, reply)
       if (reply.sent) return
-      if (janelaRefreshPorIp.registrar(`refresh:${request.ip}`) > TETO_REFRESH_POR_IP) {
+      if (janelaRefreshPorIp.registrar(chavePorIp(request)) > TETO_REFRESH_POR_IP) {
         reply
           .status(429)
           .send({ message: 'Muitas tentativas. Espere um pouco e tente de novo.', success: false })
@@ -175,8 +175,8 @@ export async function authRoutes(fastify: FastifyInstance) {
         // Por IP + desafio: o balde é da tentativa de login, não da
         // plataforma inteira atrás do mesmo proxy.
         keyGenerator: (request: FastifyRequest) => {
-          const desafio = (request.body as { desafio2FA?: string } | undefined)?.desafio2FA
-          return `2fa:${request.ip}:${desafio ? desafio.slice(-16) : 'sem-desafio'}`
+          const desafio = (request.body as { desafio2FA?: unknown } | undefined)?.desafio2FA
+          return chavePrivada('2fa', typeof desafio === 'string' ? desafio : request.ip)
         },
       },
     },

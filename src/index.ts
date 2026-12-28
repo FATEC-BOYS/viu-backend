@@ -19,6 +19,7 @@ import { twoFactorRoutes } from './routes/twoFactor.js'
 import { securityRoutes } from './routes/security.js'
 import { linksRoutes } from './routes/links.js'
 import { COOKIE_TOKEN } from './utils/authCookies.js'
+import { chavePrivada, chavePorIp } from './utils/authRateKeys.js'
 import { authRoutes } from './routes/auth.js'
 import { adminRoutes } from './routes/admin.js'
 import { planosRoutes } from './routes/planos.js'
@@ -165,7 +166,7 @@ export async function buildServer() {
      */
     keyGenerator: (request) => {
       const sessao = (request as any).cookies?.[COOKIE_TOKEN]
-      return sessao ? `sessao:${sessao}` : `ip:${request.ip}`
+      return sessao ? chavePrivada('sessao', sessao) : chavePorIp(request)
     },
     // Quem lê isto é uma pessoa na tela, não quem escreveu o limite: o número
     // de requisições e a janela não dizem a ela o que fazer. O tempo restante,
