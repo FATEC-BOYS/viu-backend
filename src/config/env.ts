@@ -58,6 +58,10 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  CAPTCHA_AUTH_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   TURNSTILE_SECRET_KEY: z.string().optional(),
   /**
    * Bloqueia escrita (projeto, arte, versão, link) de quem não confirmou o
@@ -201,7 +205,7 @@ const envSchema = z.object({
   // tem como validar token nenhum. Ou o registro passaria a recusar todo mundo,
   // ou (pior) passaria a aceitar qualquer token — e o time acharia que está
   // protegido. Falhar no boot é o único desfecho honesto.
-  if (data.CAPTCHA_ENABLED && !data.TURNSTILE_SECRET_KEY) {
+  if ((data.CAPTCHA_ENABLED || data.CAPTCHA_AUTH_ENABLED) && !data.TURNSTILE_SECRET_KEY?.trim()) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['TURNSTILE_SECRET_KEY'],

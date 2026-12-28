@@ -1,3 +1,4 @@
+import { verificarCaptchaDaRecuperacao } from '../middleware/captchaMiddleware.js'
 import { FastifyInstance, FastifyRequest } from 'fastify'
 import {
   forgotPassword,
@@ -105,7 +106,7 @@ export async function authRoutes(fastify: FastifyInstance) {
 
   fastify.post('/auth/forgot-password', {
     config: { rateLimit: { max: 5, timeWindow: '15 minutes' } },
-    preHandler: [recusarOrigemEstranha, validateBody(ForgotPasswordRequestSchema)],
+    preHandler: [recusarOrigemEstranha, verificarCaptchaDaRecuperacao, validateBody(ForgotPasswordRequestSchema)],
   }, forgotPassword)
 
   fastify.post('/auth/reset-password', {
