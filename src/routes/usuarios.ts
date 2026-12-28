@@ -31,7 +31,7 @@ import {
   limitarRegistroPublico,
   limitarCriacaoDeCliente,
 } from '../middleware/registroLimiteMiddleware.js'
-import { verificarCaptchaDoCadastro } from '../middleware/captchaMiddleware.js'
+import { verificarCaptchaDoCadastro, verificarCaptchaDoLogin } from '../middleware/captchaMiddleware.js'
 import { validateFileUpload } from '../middleware/fileUploadMiddleware.js'
 
 export async function usuariosRoutes(fastify: FastifyInstance) {
@@ -123,7 +123,7 @@ export async function usuariosRoutes(fastify: FastifyInstance) {
         },
       },
     },
-    preHandler: [validateLogin],
+    preHandler: [verificarCaptchaDoLogin, validateLogin],
   }, loginUsuario)
 
   fastify.get('/auth/me', { preHandler: [authenticate] }, getCurrentUser)

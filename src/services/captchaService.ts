@@ -1,42 +1,30 @@
 import { env } from '../config/env.js'
 
-/**
- * Cloudflare Turnstile no cadastro público.
- *
- * O widget do navegador não prova nada sozinho: quem chama a API direto não
- * carrega widget nenhum. O que vale é esta verificação no servidor, contra o
- * `siteverify` da Cloudflare, com o segredo que nunca sai daqui.
- *
- * Fica atrás de `CAPTCHA_ENABLED` porque em desenvolvimento não há chave nem
- * domínio configurado, e travar o cadastro local tornaria o produto
- * impossível de testar. A validação do env recusa o boot se a flag estiver
- * ligada sem o segredo — o meio-termo silencioso é que seria perigoso.
- */
-
 const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
 const TIMEOUT_MS = 5000
+export type CaptchaAction = 'register' | 'login' | 'forgot'
 
 export interface ResultadoCaptcha {
   valido: boolean
   motivo?: string
+  indisponivel?: boolean
 }
 
 export async function verificarCaptcha(
-  token: string | undefined,
+  token: unknown,
   ip?: string,
+  action: CaptchaAction = 'register',
 ): Promise<ResultadoCaptcha> {
-  if (!env.CAPTCHA_ENABLED) return { valido: true }
-
-  if (!token) return { valido: false, motivo: 'captcha ausente' }
-
+  const enabled = action === 'register' ? env.CAPTCHA_ENABLED : env.CAPTCHA_AUTH_ENABLED
+  if (!enabled) return { valido: true }
+  if (typeof token !== 'string' || !token.trim() || token.length > 2048) {
+    return { valido: false, motivo: 'captcha ausente ou inválido' }
+  }
   const corpo = new URLSearchParams({
     secret: env.TURNSTILE_SECRET_KEY as string,
     response: token,
   })
-  // A Cloudflare usa o IP para pontuar o desafio. Vale o mesmo cuidado do
-  // rate limit: só faz sentido mandar o IP real, que depende de TRUST_PROXY_HOPS.
   if (ip) corpo.set('remoteip', ip)
-
   try {
     const resposta = await fetch(SITEVERIFY, {
       method: 'POST',
@@ -44,20 +32,25 @@ export async function verificarCaptcha(
       body: corpo,
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
-
+    if (!resposta.ok) return { valido: false, motivo: 'siteverify indisponível', indisponivel: true }
     const dados = (await resposta.json()) as {
       success?: boolean
-      'error-codes'?: string[]
+      hostname?: string
+      action?: string
     }
-
-    if (dados.success) return { valido: true }
-    return { valido: false, motivo: (dados['error-codes'] ?? []).join(', ') || 'desafio recusado' }
+    const hostnames = env.ALLOWED_ORIGINS.split(',').flatMap(origin => {
+      try { return [new URL(origin.trim()).hostname] } catch { return [] }
+    })
+    // Cadastro legado ainda não inclui action. Quando a proteção de login
+    // for ativada, os clientes atualizados já enviarão action em todas as telas.
+    const actionValida = dados?.action === action ||
+      (action === 'register' && !env.CAPTCHA_AUTH_ENABLED && !dados?.action)
+    if (dados?.success === true && hostnames.includes(dados.hostname ?? '') && actionValida) {
+      return { valido: true }
+    }
+    return { valido: false, motivo: 'desafio recusado' }
   } catch {
-    // Cloudflare fora do ar ou lenta. Recusar seria derrubar o cadastro do
-    // produto inteiro por causa de um terceiro; aceitar seria abrir a porta
-    // justamente quando alguém pode estar derrubando o serviço de propósito.
-    // Fica com aceitar, porque o limite por IP continua de pé atrás disto e
-    // é ele quem impede volume — o captcha só encarece o caso individual.
-    return { valido: true, motivo: 'siteverify indisponível' }
+    // Fail closed: uma indisponibilidade não prova que o desafio foi resolvido.
+    return { valido: false, motivo: 'siteverify indisponível', indisponivel: true }
   }
 }

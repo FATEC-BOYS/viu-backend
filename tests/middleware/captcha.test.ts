@@ -9,11 +9,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const envFalso = vi.hoisted(() => ({
   CAPTCHA_ENABLED: false,
+  CAPTCHA_AUTH_ENABLED: false,
+  ALLOWED_ORIGINS: 'https://viu.sansadigital.com.br',
   TURNSTILE_SECRET_KEY: 'segredo-de-teste',
 }))
 vi.mock('../../src/config/env.js', () => ({ env: envFalso }))
 
-import { verificarCaptchaDoCadastro } from '../../src/middleware/captchaMiddleware.js'
+import { verificarCaptchaDoCadastro, verificarCaptchaDoLogin } from '../../src/middleware/captchaMiddleware.js'
 
 function pedido(body: unknown) {
   return { body, ip: '203.0.113.10', log: { warn: vi.fn() } } as any
@@ -30,12 +32,13 @@ function resposta() {
 }
 
 function responderSiteverify(corpo: unknown) {
-  return vi.fn().mockResolvedValue({ json: async () => corpo } as any)
+  return vi.fn().mockResolvedValue({ ok: true, json: async () => corpo } as any)
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
   envFalso.CAPTCHA_ENABLED = false
+  envFalso.CAPTCHA_AUTH_ENABLED = false
   envFalso.TURNSTILE_SECRET_KEY = 'segredo-de-teste'
 })
 
@@ -69,7 +72,7 @@ describe('captcha ligado', () => {
   })
 
   it('aceita token que a Cloudflare confirma', async () => {
-    vi.stubGlobal('fetch', responderSiteverify({ success: true }))
+    vi.stubGlobal('fetch', responderSiteverify({ success: true, hostname: 'viu.sansadigital.com.br', action: 'register' }))
 
     const reply = resposta()
     await verificarCaptchaDoCadastro(pedido({ captchaToken: 'tok' }), reply)
@@ -87,7 +90,7 @@ describe('captcha ligado', () => {
   })
 
   it('manda o segredo e o IP de quem chamou, nunca a site key', async () => {
-    const chamada = responderSiteverify({ success: true })
+    const chamada = responderSiteverify({ success: true, hostname: 'viu.sansadigital.com.br', action: 'register' })
     vi.stubGlobal('fetch', chamada)
 
     await verificarCaptchaDoCadastro(pedido({ captchaToken: 'tok' }), resposta())
@@ -99,17 +102,34 @@ describe('captcha ligado', () => {
     expect(enviado.get('remoteip')).toBe('203.0.113.10')
   })
 
-  /**
-   * Escolha explícita: Cloudflare fora do ar não derruba o cadastro do produto
-   * inteiro. Quem segura volume é o limite por IP, que continua de pé atrás
-   * disto; o captcha só encarece o caso individual.
-   */
-  it('deixa passar quando o siteverify não responde', async () => {
+  it('recusa quando o siteverify não responde', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('timeout')))
-
     const reply = resposta()
     await verificarCaptchaDoCadastro(pedido({ captchaToken: 'tok' }), reply)
+    expect(reply.statusCode).toBe(503)
+  })
 
-    expect(reply.statusCode).toBe(200)
+  it('recusa hostname diferente da lista de origens', async () => {
+    vi.stubGlobal('fetch', responderSiteverify({ success: true, hostname: 'outro.example', action: 'register' }))
+    const reply = resposta()
+    await verificarCaptchaDoCadastro(pedido({ captchaToken: 'tok' }), reply)
+    expect(reply.statusCode).toBe(400)
+  })
+
+  it('recusa reutilizar ação de cadastro para login', async () => {
+    envFalso.CAPTCHA_AUTH_ENABLED = true
+    vi.stubGlobal('fetch', responderSiteverify({ success: true, hostname: 'viu.sansadigital.com.br', action: 'register' }))
+    const reply = resposta()
+    await verificarCaptchaDoLogin(pedido({ captchaToken: 'tok' }), reply)
+    expect(reply.statusCode).toBe(400)
+  })
+
+  it('recusa corpo com token não textual sem solicitar Cloudflare', async () => {
+    const chamada = vi.fn()
+    vi.stubGlobal('fetch', chamada)
+    const reply = resposta()
+    await verificarCaptchaDoCadastro(pedido({ captchaToken: {} }), reply)
+    expect(reply.statusCode).toBe(400)
+    expect(chamada).not.toHaveBeenCalled()
   })
 })
