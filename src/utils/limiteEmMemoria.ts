@@ -19,14 +19,15 @@ export interface JanelaDeslizante {
 
 const MAX_CHAVES = 5000
 
-export function criarJanelaDeslizante(janelaMs: number): JanelaDeslizante {
+export function criarJanelaDeslizante(janelaMs: number, maxMarcas = Infinity): JanelaDeslizante {
   const marcas = new Map<string, number[]>()
 
   return {
     registrar(chave: string, agora = Date.now()): number {
       const inicio = agora - janelaMs
       const atuais = (marcas.get(chave) ?? []).filter((t) => t > inicio)
-      atuais.push(agora)
+      // Once blocked, do not retain an unlimited list of rejected requests.
+      if (atuais.length < maxMarcas) atuais.push(agora)
       marcas.set(chave, atuais)
 
       // Sem esta poda o Map cresce uma entrada por visitante e nunca encolhe.

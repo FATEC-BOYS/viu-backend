@@ -33,6 +33,13 @@ import {
 } from '../middleware/registroLimiteMiddleware.js'
 import { verificarCaptchaDoCadastro, verificarCaptchaDoLogin } from '../middleware/captchaMiddleware.js'
 import { validateFileUpload } from '../middleware/fileUploadMiddleware.js'
+import { chaveDeLogin, chavePorIp } from '../utils/authRateKeys.js'
+import { criarJanelaDeslizante } from '../utils/limiteEmMemoria.js'
+import { recusarOrigemEstranha } from './auth.js'
+
+const TETO_LOGIN_POR_IP = 120
+const janelaLogin = criarJanelaDeslizante(15 * 60 * 1000, TETO_LOGIN_POR_IP + 1)
+
 
 export async function usuariosRoutes(fastify: FastifyInstance) {
   fastify.get('/usuarios', { preHandler: [authenticate, requireRole('ADMIN'), validatePagination] }, listUsuarios)
@@ -100,7 +107,7 @@ export async function usuariosRoutes(fastify: FastifyInstance) {
    * quem tenta.
    */
   fastify.post('/conta/recusar-cadastro', {
-    config: { rateLimit: { max: 10, timeWindow: '15 minutes' } },
+    config: { rateLimit: { max: 10, timeWindow: '15 minutes', keyGenerator: chavePorIp } },
   }, recusarCadastroHandler)
 
   fastify.post('/auth/login', {
@@ -117,13 +124,19 @@ export async function usuariosRoutes(fastify: FastifyInstance) {
         timeWindow: '15 minutes',
         // preHandler: a chave lê o e-mail do corpo, que em onRequest ainda não existe.
         hook: 'preHandler',
-        keyGenerator: (request) => {
-          const email = (request.body as { email?: string } | undefined)?.email
-          return `login:${request.ip}:${(email ?? '').trim().toLowerCase()}`
-        },
+        keyGenerator: chaveDeLogin,
       },
     },
-    preHandler: [verificarCaptchaDoLogin, validateLogin],
+    preHandler: [
+      recusarOrigemEstranha,
+      async (request, reply) => {
+        if (janelaLogin.registrar(chavePorIp(request)) > TETO_LOGIN_POR_IP) {
+          reply.status(429).send({ message: 'Muitas tentativas. Espere um pouco e tente de novo.', success: false })
+        }
+      },
+      verificarCaptchaDoLogin,
+      validateLogin,
+    ],
   }, loginUsuario)
 
   fastify.get('/auth/me', { preHandler: [authenticate] }, getCurrentUser)
